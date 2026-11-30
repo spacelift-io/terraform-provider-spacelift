@@ -42,6 +42,7 @@ type sdkListResource[T any] struct {
 	attributes func() map[string]listschema.Attribute
 	// Optional. The config attribute holding the space filter, "space_id" by default.
 	spaceAttribute string
+	pageSize       int32
 
 	client *internal.Client
 }
@@ -107,8 +108,13 @@ func (l *sdkListResource[T]) List(ctx context.Context, req list.ListRequest, str
 
 	r := l.resource()
 
+	pageSize := l.pageSize
+	if pageSize == 0 {
+		pageSize = listPageSize
+	}
+
 	stream.Results = func(push func(list.ListResult) bool) {
-		input := search.SearchInput{First: graphql.NewInt(listPageSize), Predicates: &predicates}
+		input := search.SearchInput{First: graphql.NewInt(graphql.Int(pageSize)), Predicates: &predicates}
 		var count int64
 
 		for {
