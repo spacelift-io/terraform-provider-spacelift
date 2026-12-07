@@ -10,9 +10,14 @@ import (
 
 	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	tftest "github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs"
@@ -115,9 +120,13 @@ func TestStackResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config("old description", true, false, false),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
 					Attribute("id", StartsWith("provider-test-stack-")),
+					Attribute("ulid", IsNotEmpty()),
 					Attribute("after_apply.#", Equals("2")),
 					Attribute("after_apply.0", Equals("ls -la")),
 					Attribute("after_apply.1", Equals("rm -rf /")),
@@ -171,6 +180,16 @@ func TestStackResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"import_state", "prevent_changes_when_locked"},
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				ImportPlanChecks: resource.ImportPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectKnownValue(resourceName, tfjsonpath.New("id"), knownvalue.StringRegexp(regexp.MustCompile("^provider-test-stack-"))),
+				}},
+				// import_state is write-only, so the import plans an update.
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: config("new description", false, true, true),
@@ -1367,6 +1386,7 @@ func TestStackResource(t *testing.T) {
 					resourceName,
 					Attribute("id", StartsWith("provider-test-stack")),
 
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("true")),
 					Attribute("opentofu.0.logging.0.concise", Equals("true")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("true")),
 					Attribute("opentofu.0.external_state_access", Equals("false")),
@@ -1379,6 +1399,29 @@ func TestStackResource(t *testing.T) {
 					Attribute("terragrunt.#", Equals("0")),
 				),
 			},
+			{
+				Config: getConfig(`opentofu {
+						enable_cpu_profiling = false
+					}`),
+				Check: Resource(
+					resourceName,
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+				),
+			},
+			{
+				// The attribute is Computed: omitting it must keep the stored
+				// value instead of resetting it to the API default. The
+				// workspace change forces an update, so the backend receives
+				// a null enableCPUProfiling.
+				Config: getConfig(`opentofu {
+						workspace = "cpu-profiling-keep"
+					}`),
+				Check: Resource(
+					resourceName,
+					Attribute("opentofu.0.workspace", Equals("cpu-profiling-keep")),
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+				),
+			},
 		})
 	})
 
@@ -1388,6 +1431,7 @@ func TestStackResource(t *testing.T) {
 				Config: getConfig(`opentofu {
 						version                = "1.8.0"
 						workspace              = "test-workspace"
+						enable_cpu_profiling   = true
 						logging {
 							concise = false
 						}
@@ -1400,6 +1444,7 @@ func TestStackResource(t *testing.T) {
 
 					Attribute("opentofu.0.version", Equals("1.8.0")),
 					Attribute("opentofu.0.workspace", Equals("test-workspace")),
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("true")),
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
@@ -1422,6 +1467,7 @@ func TestStackResource(t *testing.T) {
 				// `CUSTOM` workflow tool, as the API rejects that combination.
 				Config: getConfig(`opentofu {
 						workspace              = "test-workspace"
+						enable_cpu_profiling   = false
 						logging {
 							concise = false
 						}
@@ -1434,6 +1480,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("id", StartsWith("provider-test-stack")),
 
 					Attribute("opentofu.0.workspace", Equals("test-workspace")),
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
@@ -2545,7 +2592,7 @@ func TestStackResourceSpace(t *testing.T) {
 						AttributeNotPresent("labels.#"),
 						Attribute("terragrunt.#", Equals("0")),
 					),
-					func(s *terraform.State) error {
+					func(s *tftest.State) error {
 						stackID = s.RootModule().Resources[resourceName].Primary.ID
 						return nil
 					},
@@ -2566,7 +2613,7 @@ func TestStackResourceSpace(t *testing.T) {
 						Attribute("terragrunt.0.terragrunt_version", Equals("0.67.16")),
 						Attribute("terragrunt.0.tool", Equals("TERRAFORM_FOSS")),
 					),
-					func(s *terraform.State) error {
+					func(s *tftest.State) error {
 						if id := s.RootModule().Resources[resourceName].Primary.ID; id != stackID {
 							return fmt.Errorf("stack was recreated (ID changed from %s to %s), expected in-place update", stackID, id)
 						}
@@ -2587,7 +2634,7 @@ func TestStackResourceSpace(t *testing.T) {
 						SetContains("labels", "terragrunt"),
 						Attribute("terragrunt.#", Equals("0")),
 					),
-					func(s *terraform.State) error {
+					func(s *tftest.State) error {
 						if id := s.RootModule().Resources[resourceName].Primary.ID; id != stackID {
 							return fmt.Errorf("stack was recreated (ID changed from %s to %s), expected in-place update", stackID, id)
 						}

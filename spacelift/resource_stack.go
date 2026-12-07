@@ -29,7 +29,7 @@ func resourceStackResourceV0() *schema.Resource {
 }
 
 func resourceStack() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("stack", &schema.Resource{
 		Description: "" +
 			"`spacelift_stack` combines source code and configuration to create a " +
 			"runtime environment where resources are managed. In this way it's " +
@@ -591,6 +591,12 @@ func resourceStack() *schema.Resource {
 				MaxItems:      1,
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
+						"enable_cpu_profiling": {
+							Type:        schema.TypeBool,
+							Description: "Indicates whether Spacelift captures CPU profiles from the OpenTofu init, plan, apply, destroy and show commands. Requires OpenTofu 1.11+; older versions run without profiling. When unset on create, defaults to `true` on OpenTofu 1.11+ and to `false` on older versions. When unset on update, keeps the current value.",
+							Optional:    true,
+							Computed:    true,
+						},
 						"logging": {
 							Type:        schema.TypeList,
 							Description: "Logging configuration for OpenTofu commands.",
@@ -891,7 +897,7 @@ func resourceStack() *schema.Resource {
 				Optional:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourceStackCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -1351,6 +1357,8 @@ func getVendorConfig(d *schema.ResourceData) *structs.VendorConfigInput {
 		opentofuConfig := structs.OpenTofuInput{}
 		settings := opentofu[0].(map[string]any)
 
+		opentofuConfig.EnableCPUProfiling = getOptionalBlockBool(d, "opentofu", "enable_cpu_profiling")
+
 		if logging, ok := settings["logging"].([]any); ok && len(logging) > 0 {
 			loggingSettings := logging[0].(map[string]any)
 			if v, ok := loggingSettings["concise"]; ok {
@@ -1585,9 +1593,6 @@ func ignoreOnceCreated(_, _, _ string, d *schema.ResourceData) bool {
 
 func resourceStackImport(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
 	stackID := d.Id()
-	if stackID == "" {
-		return nil, errors.New("stack ID is required to import a stack")
-	}
 
 	stack, err := getStackByID(ctx, meta.(*internal.Client), stackID)
 	if err != nil {

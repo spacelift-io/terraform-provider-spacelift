@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -58,6 +58,9 @@ func TestStackActivatorResource(t *testing.T) {
 					Attribute("enabled", Equals("true")),
 				),
 			},
+			importByStackIDStep(resourceName, "spacelift_stack.test2", map[string]string{
+				"enabled": "true",
+			}),
 		})
 	})
 }

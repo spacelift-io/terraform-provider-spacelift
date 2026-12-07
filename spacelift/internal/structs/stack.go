@@ -4,6 +4,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/pkg/errors"
+
+	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 )
 
 // StackConfigVendorAnsible is a graphql union typename.
@@ -56,6 +58,7 @@ type Hooks struct {
 // Stack represents the Stack data relevant to the provider.
 type Stack struct {
 	ID                           string        `graphql:"id"`
+	ULID                         string        `graphql:"ulid"`
 	Administrative               bool          `graphql:"administrative"`
 	Autodeploy                   bool          `graphql:"autodeploy"`
 	Autoretry                    bool          `graphql:"autoretry"`
@@ -109,6 +112,7 @@ type Stack struct {
 		} `graphql:"... on StackConfigVendorKubernetes"`
 		OpenTofu struct {
 			Concise                    bool    `graphql:"concise"`
+			EnableCPUProfiling         bool    `graphql:"enableCPUProfiling"`
 			ExternalStateAccessEnabled bool    `graphql:"externalStateAccessEnabled"`
 			UseSmartSanitization       bool    `graphql:"useSmartSanitization"`
 			Version                    *string `graphql:"version"`
@@ -231,6 +235,7 @@ func (s *Stack) IaCSettings() (string, map[string]any) {
 		}
 	case StackConfigVendorOpenTofu:
 		return "opentofu", map[string]any{
+			"enable_cpu_profiling": s.VendorConfig.OpenTofu.EnableCPUProfiling,
 			"logging": []any{map[string]any{
 				"concise": s.VendorConfig.OpenTofu.Concise,
 			}},
@@ -357,7 +362,11 @@ func PopulateStack(d *schema.ResourceData, stack *Stack) diag.Diagnostics {
 	d.Set("repository", stack.Repository)
 	d.Set("runner_image", stack.RunnerImage)
 	d.Set("space_id", stack.Space)
+	d.SetId(stack.ID)
 	d.Set("slug", stack.ID)
+	if err := internal.SetULID(d, stack.ULID); err != nil {
+		return diag.FromErr(err)
+	}
 	d.Set("lock", stack.LockBlock())
 
 	// prevent_changes_when_locked is provider-only (the API never returns it).
@@ -438,6 +447,7 @@ func PopulateStack(d *schema.ResourceData, stack *Stack) diag.Diagnostics {
 
 		if userHasOpenTofuBlock {
 			m := map[string]any{
+				"enable_cpu_profiling": stack.VendorConfig.OpenTofu.EnableCPUProfiling,
 				"logging": []any{map[string]any{
 					"concise": stack.VendorConfig.OpenTofu.Concise,
 				}},
