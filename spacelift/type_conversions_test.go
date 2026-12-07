@@ -9,7 +9,7 @@ func TestListToOptionalStringListEmptyListClearsField(t *testing.T) {
 		}
 	})
 
-	t.Run("empty list is sent so the remote field can be cleared", func(t *testing.T) {
+	t.Run("empty list returns a pointer to an empty slice so omitempty fields are sent as []", func(t *testing.T) {
 		got := listToOptionalStringList([]any{})
 		if got == nil {
 			t.Fatal("empty list returned nil, so the field is omitted and a previously configured value cannot be cleared")

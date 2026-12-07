@@ -1,6 +1,7 @@
 package spacelift
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,12 +11,63 @@ import (
 	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs"
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
+
+// Stack hook fields are not omitempty: stackInput always sends them (via
+// getStrings, which returns a non-nil empty slice), so an omitted or
+// explicitly empty hook list clears the hook on update by sending []. This
+// path does not use listToOptionalStringList or runtime_config. (stackInput
+// itself needs a real Terraform raw config, so this covers getStrings plus
+// the StackInput JSON encoding it feeds.)
+func TestStackHookGetStringsEmptyListSendsEmptyList(t *testing.T) {
+	d, err := schema.InternalMap(resourceStack().Schema).Data(nil, &terraform.InstanceDiff{
+		Attributes: map[string]*terraform.ResourceAttrDiff{
+			"before_init.#": {New: "0"},
+			"after_plan.#":  {New: "1"},
+			"after_plan.0":  {New: "echo ok"},
+		},
+		RawConfig: emptyStackConfig(),
+	})
+	if err != nil {
+		t.Fatalf("could not build ResourceData: %v", err)
+	}
+
+	beforeInit := getStrings(d, "before_init")
+	if beforeInit == nil || len(beforeInit) != 0 {
+		t.Fatalf("expected BeforeInit to be a non-nil empty slice, got %+v", beforeInit)
+	}
+
+	afterPlan := getStrings(d, "after_plan")
+	if len(afterPlan) != 1 || afterPlan[0] != "echo ok" {
+		t.Fatalf("expected AfterPlan to be [echo ok], got %+v", afterPlan)
+	}
+
+	input := structs.StackInput{
+		BeforeInit: &beforeInit,
+		AfterPlan:  &afterPlan,
+	}
+
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("could not marshal StackInput: %v", err)
+	}
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("could not unmarshal StackInput JSON %q: %v", encoded, err)
+	}
+	if string(decoded["beforeInit"]) != "[]" {
+		t.Fatalf("expected beforeInit to be sent as [] so the hook can be cleared, got %q", decoded["beforeInit"])
+	}
+	if string(decoded["afterPlan"]) != `["echo ok"]` {
+		t.Fatalf("expected afterPlan to be sent as [\"echo ok\"], got %q", decoded["afterPlan"])
+	}
+}
 
 func TestStackResource(t *testing.T) {
 	t.Parallel()

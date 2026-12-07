@@ -72,6 +72,12 @@ func runtimeConfigInputSchema(forceNew bool) map[string]*schema.Schema {
 // parseRuntimeConfigInput reads the runtime_config nested block from the
 // given ResourceData and returns the corresponding GraphQL input, or nil if
 // the block is not set.
+//
+// Hook lists use the RuntimeConfigInput omitempty semantics, decided from
+// the raw config: a hook that is omitted stays nil and is absent from the
+// GraphQL input, so a run inherits that hook from its stack. An explicitly
+// empty list is sent as [] and overrides (clears) the stack hook for this
+// run, including when every hook in the block is explicitly empty.
 func parseRuntimeConfigInput(d *schema.ResourceData, key string) *structs.RuntimeConfigInput {
 	var mapped map[string]any
 	if raw, ok := d.Get(key).([]any); ok && len(raw) > 0 && raw[0] != nil {
