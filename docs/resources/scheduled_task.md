@@ -62,6 +62,7 @@ resource "spacelift_scheduled_task" "k8s-core-destroy" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack the scheduled task belongs to
 
 ## Import
 

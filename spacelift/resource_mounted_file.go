@@ -16,7 +16,7 @@ import (
 )
 
 func resourceMountedFile() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_mounted_file` represents a file mounted in each Run's " +
 			"workspace that is part of a configuration of a context (`spacelift_context`), " +
@@ -88,6 +88,11 @@ func resourceMountedFile() *schema.Resource {
 				Required:    true,
 				ForceNew:    true,
 			},
+			"parent_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the context, stack or module the mounted file is defined on",
+				Computed:    true,
+			},
 			"stack_id": {
 				Type:        schema.TypeString,
 				Description: "ID of the stack on which the mounted file is defined",
@@ -108,7 +113,7 @@ func resourceMountedFile() *schema.Resource {
 				ForceNew:    true,
 			},
 		},
-	}
+	}, configElementImportID("relative_path"), "parent_ulid", "relative_path")
 }
 
 func resourceMountedFileCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -199,18 +204,18 @@ func resourceMountedFileRead(ctx context.Context, d *schema.ResourceData, meta a
 	}
 
 	client := meta.(*internal.Client)
-	var element *structs.ConfigElement
+	var file *childObject[structs.ConfigElement]
 	var err error
 
 	resourceType, resourceID, relativePath := idParts[0], idParts[1], idParts[2]
 
 	switch resourceType {
 	case "context":
-		element, err = resourceMountedFileReadContext(ctx, d, client, resourceID, relativePath)
+		file, err = resourceMountedFileReadContext(ctx, client, resourceID, relativePath)
 	case "module":
-		element, err = resourceMountedFileReadModule(ctx, d, client, resourceID, relativePath)
+		file, err = resourceMountedFileReadModule(ctx, client, resourceID, relativePath)
 	case "stack":
-		element, err = resourceMountedFileReadStack(ctx, d, client, resourceID, relativePath)
+		file, err = resourceMountedFileReadStack(ctx, client, resourceID, relativePath)
 	default:
 		return diag.Errorf("unexpected resource type: %s", idParts[0])
 	}
@@ -219,12 +224,23 @@ func resourceMountedFileRead(ctx context.Context, d *schema.ResourceData, meta a
 		return diag.FromErr(err)
 	}
 
-	if element == nil {
+	if file == nil {
 		return removeFromState(d, "mounted file")
 	}
 
+	return populateMountedFileResource(d, file)
+}
+
+func populateMountedFileResource(d *schema.ResourceData, file *childObject[structs.ConfigElement]) diag.Diagnostics {
+	element := file.Object
+
+	d.SetId(fmt.Sprintf("%s/%s/%s", file.ParentType, file.Parent.ID, element.ID))
+	file.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"parent_ulid": file.Parent.ULID, "relative_path": element.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set("checksum", element.Checksum)
-	d.Set("relative_path", relativePath)
 	d.Set("write_only", element.WriteOnly)
 
 	if element.Description != nil {
@@ -242,9 +258,10 @@ func resourceMountedFileRead(ctx context.Context, d *schema.ResourceData, meta a
 	return nil
 }
 
-func resourceMountedFileReadContext(ctx context.Context, d *schema.ResourceData, client *internal.Client, contextID, relativePath string) (*structs.ConfigElement, error) {
+func resourceMountedFileReadContext(ctx context.Context, client *internal.Client, contextID, relativePath string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Context *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"context(id: $context)"`
 	}
@@ -255,18 +272,21 @@ func resourceMountedFileReadContext(ctx context.Context, d *schema.ResourceData,
 		return nil, errors.Wrap(err, "could not query for context mounted file")
 	}
 
-	if query.Context == nil {
+	if query.Context == nil || query.Context.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("context_id", contextID)
-
-	return query.Context.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "context",
+		Parent:     parentObject{ID: contextID, ULID: query.Context.ULID},
+		Object:     *query.Context.ConfigElement,
+	}, nil
 }
 
-func resourceMountedFileReadModule(ctx context.Context, d *schema.ResourceData, client *internal.Client, moduleID, relativePath string) (*structs.ConfigElement, error) {
+func resourceMountedFileReadModule(ctx context.Context, client *internal.Client, moduleID, relativePath string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Module *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"module(id: $module)"`
 	}
@@ -277,18 +297,21 @@ func resourceMountedFileReadModule(ctx context.Context, d *schema.ResourceData, 
 		return nil, errors.Wrap(err, "could not query for module mounted file")
 	}
 
-	if query.Module == nil {
+	if query.Module == nil || query.Module.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("module_id", moduleID)
-
-	return query.Module.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "module",
+		Parent:     parentObject{ID: moduleID, ULID: query.Module.ULID},
+		Object:     *query.Module.ConfigElement,
+	}, nil
 }
 
-func resourceMountedFileReadStack(ctx context.Context, d *schema.ResourceData, client *internal.Client, stackID, relativePath string) (*structs.ConfigElement, error) {
+func resourceMountedFileReadStack(ctx context.Context, client *internal.Client, stackID, relativePath string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Stack *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"stack(id: $stack)"`
 	}
@@ -299,13 +322,15 @@ func resourceMountedFileReadStack(ctx context.Context, d *schema.ResourceData, c
 		return nil, errors.Wrap(err, "could not query for stack mounted file")
 	}
 
-	if query.Stack == nil {
+	if query.Stack == nil || query.Stack.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("stack_id", stackID)
-
-	return query.Stack.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     *query.Stack.ConfigElement,
+	}, nil
 }
 
 func resourceMountedFileDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

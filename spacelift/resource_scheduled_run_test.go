@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -30,9 +32,14 @@ func TestScheduledRunResource_WhenEveryDefinedAndUpdate_OK(t *testing.T) {
 					timezone   = "CET"
 				}
 			`, randomID),
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectIdentityValueMatchesState("spacelift_scheduled_run.test", tfjsonpath.New("stack_ulid")),
+				statecheck.ExpectIdentityValueMatchesState("spacelift_scheduled_run.test", tfjsonpath.New("schedule_id")),
+			},
 			Check: resource.ComposeTestCheckFunc(
 				Resource(
 					"spacelift_scheduled_run.test",
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", StartsWith(fmt.Sprintf("test-stack-%s", randomID))),
 					Attribute("stack_id", Contains(randomID)),
 					Attribute("schedule_id", IsNotEmpty()),
@@ -43,6 +50,11 @@ func TestScheduledRunResource_WhenEveryDefinedAndUpdate_OK(t *testing.T) {
 					Attribute("every.1", Equals("*/4 * * * *")),
 				),
 			),
+		},
+		{
+			ResourceName:    "spacelift_scheduled_run.test",
+			ImportState:     true,
+			ImportStateKind: resource.ImportBlockWithResourceIdentity,
 		},
 		{
 			Config: fmt.Sprintf(`

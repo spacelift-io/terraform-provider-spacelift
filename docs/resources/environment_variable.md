@@ -79,6 +79,7 @@ resource "spacelift_environment_variable" "api-token" {
 
 - `checksum` (String) SHA-256 checksum of the value
 - `id` (String) The ID of this resource.
+- `parent_ulid` (String) ULID of the context, stack or module the environment variable is defined on
 
 ## Import
 

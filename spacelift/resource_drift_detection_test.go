@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
@@ -49,8 +50,12 @@ func TestDriftDetectionResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config(true, true, []string{"*/3 * * * *", "*/4 * * * *"}),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("stack_id", Contains(randomID)),
 					Attribute("reconcile", Equals("true")),
@@ -66,6 +71,11 @@ func TestDriftDetectionResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("stack/test-stack-%s", randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config(false, false, []string{"*/5 * * * *"}),
@@ -96,7 +106,7 @@ func TestReadDistinguishesMissingStackFromMissingIntegration(t *testing.T) {
 		},
 		{
 			name: "integration not found",
-			body: `{"data":{"stack":{"id":"stack-id","integrations":null}}}`,
+			body: `{"data":{"stack":{"ulid":"U1","integrations":null}}}`,
 			want: "drift detection integration not found",
 		},
 	}
@@ -111,22 +121,12 @@ func TestReadDistinguishesMissingStackFromMissingIntegration(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			d := resourceDriftDetection().Data(nil)
-			d.SetId("stack-id")
-
-			diags := resourceStackDriftDetectionReadWithHooks(
-				context.Background(),
-				d,
-				internal.NewClient(server.URL, "token", nil, nil),
-				func(message string) diag.Diagnostics {
-					return diag.Diagnostics{{Severity: diag.Error, Summary: message}}
-				},
-			)
-			if !diags.HasError() {
-				t.Fatal("expected an error")
+			driftDetection, missing, err := stackDriftDetection(context.Background(), "stack-id", internal.NewClient(server.URL, "token", nil, nil))
+			if err != nil || driftDetection != nil {
+				t.Fatalf("got %+v, %v, want nothing", driftDetection, err)
 			}
-			if diags[0].Summary != tc.want {
-				t.Fatalf("got %q, want %q", diags[0].Summary, tc.want)
+			if missing != tc.want {
+				t.Fatalf("got %q, want %q", missing, tc.want)
 			}
 		})
 	}

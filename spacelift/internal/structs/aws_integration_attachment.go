@@ -12,6 +12,16 @@ type AWSIntegrationAttachment struct {
 	Write    bool   `graphql:"write"`
 }
 
+// StackAWSIntegrationAttachment is the same attachment, embedded in its Stack
+// or Module.
+type StackAWSIntegrationAttachment struct {
+	ID             string `graphql:"id"`
+	IntegrationID  string `graphql:"integrationId"`
+	Read           bool   `graphql:"read"`
+	Write          bool   `graphql:"write"`
+	IsAutoattached bool   `graphql:"isAutoattached"`
+}
+
 // PopulateResourceData populates Terraform resource data with the contents of
 // the AWSIntegration attachment.
 func (i *AWSIntegrationAttachment) PopulateResourceData(d *schema.ResourceData) {

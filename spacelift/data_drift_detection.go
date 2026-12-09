@@ -52,17 +52,18 @@ func dataDriftDetection() *schema.Resource {
 }
 
 func dataDriftDetectionRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	var ret diag.Diagnostics
+	stackID := d.Get("stack_id").(string)
 
-	stackID := d.Get("stack_id")
-	d.SetId(stackID.(string))
-	ret = resourceStackDriftDetectionReadWithHooks(ctx, d, meta, func(message string) diag.Diagnostics {
-		return diag.Errorf("%s", message)
-	})
-
-	if ret.HasError() {
-		d.SetId("")
+	driftDetection, missing, err := stackDriftDetection(ctx, stackID, meta)
+	if err != nil {
+		return diag.FromErr(err)
 	}
 
-	return ret
+	if driftDetection == nil {
+		return diag.Errorf("%s", missing)
+	}
+
+	d.SetId(stackID)
+
+	return populateDriftDetectionSettings(d, &driftDetection.Object)
 }

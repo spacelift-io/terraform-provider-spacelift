@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -28,6 +29,7 @@ var (
 	_ resource.Resource                = (*stackDependencyResource)(nil)
 	_ resource.ResourceWithConfigure   = (*stackDependencyResource)(nil)
 	_ resource.ResourceWithImportState = (*stackDependencyResource)(nil)
+	_ resource.ResourceWithIdentity    = (*stackDependencyResource)(nil)
 )
 
 // NewStackDependencyResource returns the Plugin Framework implementation of
@@ -43,14 +45,29 @@ type stackDependencyModel struct {
 	StackID          types.String `tfsdk:"stack_id"`
 	DependsOnStackID types.String `tfsdk:"depends_on_stack_id"`
 	TriggerAlways    types.Bool   `tfsdk:"trigger_always"`
+	StackULID        types.String `tfsdk:"stack_ulid"`
+	DependencyID     types.String `tfsdk:"dependency_id"`
+}
+
+type stackDependencyIdentity struct {
+	StackULID    types.String `tfsdk:"stack_ulid"`
+	DependencyID types.String `tfsdk:"dependency_id"`
 }
 
 // setFromDependency copies the API representation of a dependency into the model.
-func (m *stackDependencyModel) setFromDependency(dep *structs.StackDependency) {
+func (m *stackDependencyModel) setFromDependency(dependency *childObject[structs.StackDependency]) {
+	dep := dependency.Object
+
 	m.ID = types.StringValue(path.Join(dep.Stack.ID, dep.ID))
 	m.StackID = types.StringValue(dep.Stack.ID)
 	m.DependsOnStackID = types.StringValue(dep.DependsOnStack.ID)
 	m.TriggerAlways = types.BoolValue(dep.TriggerAlways)
+	m.StackULID = types.StringValue(dependency.Parent.ULID)
+	m.DependencyID = types.StringValue(dep.ID)
+}
+
+func (m *stackDependencyModel) identity() stackDependencyIdentity {
+	return stackDependencyIdentity{StackULID: m.StackULID, DependencyID: m.DependencyID}
 }
 
 func (r *stackDependencyResource) Metadata(_ context.Context, _ resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -112,6 +129,29 @@ func (r *stackDependencyResource) Schema(_ context.Context, _ resource.SchemaReq
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
 			},
+			"stack_ulid": schema.StringAttribute{
+				Description: "ULID of the stack which has the dependency.",
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"dependency_id": schema.StringAttribute{
+				Description: "ID of the dependency.",
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+		},
+	}
+}
+
+func (r *stackDependencyResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"stack_ulid":    identityschema.StringAttribute{RequiredForImport: true},
+			"dependency_id": identityschema.StringAttribute{RequiredForImport: true},
 		},
 	}
 }
@@ -120,6 +160,14 @@ func (r *stackDependencyResource) Create(ctx context.Context, req resource.Creat
 	var plan stackDependencyModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// The mutation does not return the stack's ULID, and reading it first leaves
+	// no dependency behind if the read fails.
+	stack, err := r.stack(ctx, plan.StackID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("could not create stack dependency", err.Error())
 		return
 	}
 
@@ -140,9 +188,10 @@ func (r *stackDependencyResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
-	plan.setFromDependency(&mutation.StackDependency)
+	plan.setFromDependency(&childObject[structs.StackDependency]{ParentType: "stack", Parent: stack, Object: mutation.StackDependency})
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, plan.identity())...)
 }
 
 func (r *stackDependencyResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -174,6 +223,7 @@ func (r *stackDependencyResource) Read(ctx context.Context, req resource.ReadReq
 	state.setFromDependency(dependency)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, state.identity())...)
 }
 
 // Update handles in-place changes. Both stack IDs force replacement, so the only
@@ -189,6 +239,12 @@ func (r *stackDependencyResource) Update(ctx context.Context, req resource.Updat
 	_, depID, err := parseStackDependencyID(state.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("could not parse stack dependency ID", err.Error())
+		return
+	}
+
+	stack, err := r.stack(ctx, state.StackID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("could not update stack dependency", err.Error())
 		return
 	}
 
@@ -208,9 +264,10 @@ func (r *stackDependencyResource) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	plan.setFromDependency(&mutation.StackDependency)
+	plan.setFromDependency(&childObject[structs.StackDependency]{ParentType: "stack", Parent: stack, Object: mutation.StackDependency})
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, plan.identity())...)
 }
 
 func (r *stackDependencyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -241,13 +298,25 @@ func (r *stackDependencyResource) Delete(ctx context.Context, req resource.Delet
 // and the human-readable "stackID/dependsOnStackID". A successful ULID parse of the
 // second part selects the legacy lookup.
 func (r *stackDependencyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	stackID, secondPart, err := parseStackDependencyID(req.ID)
+	// The API finds a stack by its ULID as well as by its ID, so an identity is
+	// imported as <stack>/<dependency>.
+	importID := req.ID
+	if importID == "" {
+		var identity stackDependencyIdentity
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		importID = path.Join(identity.StackULID.ValueString(), identity.DependencyID.ValueString())
+	}
+
+	stackID, secondPart, err := parseStackDependencyID(importID)
 	if err != nil {
 		resp.Diagnostics.AddError("invalid import ID format", err.Error())
 		return
 	}
 
-	var dependency *structs.StackDependency
+	var dependency *childObject[structs.StackDependency]
 
 	if _, ulidErr := ulid.Parse(secondPart); ulidErr == nil {
 		dependency, err = r.fetchByID(ctx, toID(stackID), toID(secondPart))
@@ -272,10 +341,11 @@ func (r *stackDependencyResource) ImportState(ctx context.Context, req resource.
 	state.setFromDependency(dependency)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, state.identity())...)
 }
 
 // fetchByID looks a dependency up by its ULID (legacy import format).
-func (r *stackDependencyResource) fetchByID(ctx context.Context, stackID, dependencyID graphql.ID) (*structs.StackDependency, error) {
+func (r *stackDependencyResource) fetchByID(ctx context.Context, stackID, dependencyID graphql.ID) (*childObject[structs.StackDependency], error) {
 	return r.fetch(ctx, map[string]any{
 		"id":               dependencyID,
 		"stackId":          stackID,
@@ -284,7 +354,7 @@ func (r *stackDependencyResource) fetchByID(ctx context.Context, stackID, depend
 }
 
 // fetchByStackID looks a dependency up by the stack it depends on.
-func (r *stackDependencyResource) fetchByStackID(ctx context.Context, stackID, dependsOnStackID graphql.ID) (*structs.StackDependency, error) {
+func (r *stackDependencyResource) fetchByStackID(ctx context.Context, stackID, dependsOnStackID graphql.ID) (*childObject[structs.StackDependency], error) {
 	return r.fetch(ctx, map[string]any{
 		"id":               toID(""),
 		"stackId":          stackID,
@@ -292,9 +362,10 @@ func (r *stackDependencyResource) fetchByStackID(ctx context.Context, stackID, d
 	})
 }
 
-func (r *stackDependencyResource) fetch(ctx context.Context, variables map[string]any) (*structs.StackDependency, error) {
+func (r *stackDependencyResource) fetch(ctx context.Context, variables map[string]any) (*childObject[structs.StackDependency], error) {
 	var query struct {
 		Stack *struct {
+			ULID       string                   `graphql:"ulid"`
 			Dependency *structs.StackDependency `graphql:"dependency(id: $id, dependsOnStackId: $dependsOnStackId)"`
 		} `graphql:"stack(id: $stackId)"`
 	}
@@ -303,11 +374,31 @@ func (r *stackDependencyResource) fetch(ctx context.Context, variables map[strin
 		return nil, err
 	}
 
-	if query.Stack == nil {
+	if query.Stack == nil || query.Stack.Dependency == nil {
 		return nil, nil
 	}
 
-	return query.Stack.Dependency, nil
+	return &childObject[structs.StackDependency]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: query.Stack.Dependency.Stack.ID, ULID: query.Stack.ULID},
+		Object:     *query.Stack.Dependency,
+	}, nil
+}
+
+func (r *stackDependencyResource) stack(ctx context.Context, stackID string) (parentObject, error) {
+	var query struct {
+		Stack *parentObject `graphql:"stack(id: $id)"`
+	}
+
+	if err := r.client.Query(ctx, "StackDependencyStackRead", &query, map[string]any{"id": toID(stackID)}); err != nil {
+		return parentObject{}, err
+	}
+
+	if query.Stack == nil {
+		return parentObject{}, fmt.Errorf("stack %s not found", stackID)
+	}
+
+	return *query.Stack, nil
 }
 
 func parseStackDependencyID(id string) (string, string, error) {

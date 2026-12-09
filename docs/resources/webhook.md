@@ -41,6 +41,7 @@ resource "spacelift_webhook" "webhook" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack or module the webhook belongs to
 
 ## Import
 
