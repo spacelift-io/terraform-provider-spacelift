@@ -43,7 +43,9 @@ resource "spacelift_context_attachment" "attachment" {
 
 ### Read-Only
 
+- `attachment_id` (String) Internal ID of the attachment entity
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack or module the context is attached to
 
 ## Import
 

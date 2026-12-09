@@ -31,3 +31,4 @@ description: |-
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `webhook_ulid` (String) ULID of the named webhook the header is set on

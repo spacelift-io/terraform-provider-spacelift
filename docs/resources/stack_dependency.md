@@ -50,7 +50,9 @@ resource "spacelift_stack_dependency" "test" {
 
 ### Read-Only
 
+- `dependency_id` (String) ID of the dependency.
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack which has the dependency.
 
 ## Import
 

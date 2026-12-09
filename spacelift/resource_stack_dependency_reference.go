@@ -16,7 +16,7 @@ import (
 )
 
 func resourceStackDependencyReference() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_stack_dependency_reference` represents a Spacelift **stack dependency reference** - " +
 			"a reference matches a stack's output to another stack's input. It is similar to an environment variable " +
@@ -54,8 +54,32 @@ func resourceStackDependencyReference() *schema.Resource {
 				Default:     false,
 				Optional:    true,
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack that has the dependency",
+				Computed:    true,
+			},
+			"dependency_id": {
+				Type:        schema.TypeString,
+				Description: "ID of the stack dependency",
+				Computed:    true,
+			},
+			"reference_id": {
+				Type:        schema.TypeString,
+				Description: "ID of the reference",
+				Computed:    true,
+			},
 		},
+	}, stackDependencyReferenceImportID, "stack_ulid", "dependency_id", "reference_id")
+}
+
+func stackDependencyReferenceImportID(ctx context.Context, identity map[string]string, meta any) (string, error) {
+	_, stack, err := projectByULID[parentObject](ctx, meta, identity["stack_ulid"])
+	if err != nil {
+		return "", err
 	}
+
+	return path.Join(stack.ID, identity["dependency_id"], identity["reference_id"]), nil
 }
 
 func resourceStackDependencyReferenceCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -83,16 +107,14 @@ func resourceStackDependencyReferenceCreate(ctx context.Context, d *schema.Resou
 	}
 
 	d.SetId(path.Join(stackID, depID, query.StackDependencyReference.ID))
-	d.Set("output_name", query.StackDependencyReference.OutputName)
-	d.Set("input_name", query.StackDependencyReference.InputName)
-	d.Set("trigger_always", query.StackDependencyReference.TriggerAlways)
 
-	return nil
+	return resourceStackDependencyReferenceRead(ctx, d, meta)
 }
 
 func resourceStackDependencyReferenceRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	var query struct {
 		Stack *struct {
+			ULID       string `graphql:"ulid"`
 			Dependency *struct {
 				Reference *structs.StackDependencyReference `graphql:"reference(id: $reference_id)"`
 			} `graphql:"dependency(id: $dependency_id)"`
@@ -133,10 +155,35 @@ func resourceStackDependencyReferenceRead(ctx context.Context, d *schema.Resourc
 		}}
 	}
 
-	d.Set("stack_dependency_id", path.Join(stackID, depID))
-	d.Set("output_name", query.Stack.Dependency.Reference.OutputName)
-	d.Set("input_name", query.Stack.Dependency.Reference.InputName)
-	d.Set("trigger_always", query.Stack.Dependency.Reference.TriggerAlways)
+	return populateStackDependencyReference(d, &childObject[stackDependencyReference]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     stackDependencyReference{DependencyID: depID, StackDependencyReference: *query.Stack.Dependency.Reference},
+	})
+}
+
+// stackDependencyReference is a reference with the ID of its dependency.
+type stackDependencyReference struct {
+	DependencyID string
+	structs.StackDependencyReference
+}
+
+func populateStackDependencyReference(d *schema.ResourceData, reference *childObject[stackDependencyReference]) diag.Diagnostics {
+	dependencyID := path.Join(reference.Parent.ID, reference.Object.DependencyID)
+
+	d.SetId(path.Join(dependencyID, reference.Object.ID))
+	if err := internal.SetIdentityAttributes(d, map[string]string{
+		"stack_ulid":    reference.Parent.ULID,
+		"dependency_id": reference.Object.DependencyID,
+		"reference_id":  reference.Object.ID,
+	}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("stack_dependency_id", dependencyID)
+	d.Set("output_name", reference.Object.OutputName)
+	d.Set("input_name", reference.Object.InputName)
+	d.Set("trigger_always", reference.Object.TriggerAlways)
 
 	return nil
 }
@@ -146,7 +193,7 @@ func resourceStackDependencyReferenceUpdate(ctx context.Context, d *schema.Resou
 		StackDependencyReference structs.StackDependencyReference `graphql:"stackDependenciesUpdateReference(reference: $reference)"`
 	}
 
-	stackID, depID, refID, err := getStackDependencyReferenceIDParts(d)
+	_, _, refID, err := getStackDependencyReferenceIDParts(d)
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -165,12 +212,7 @@ func resourceStackDependencyReferenceUpdate(ctx context.Context, d *schema.Resou
 		return diag.Errorf("could not update stack dependency reference: %s", err)
 	}
 
-	d.Set("stack_dependency_id", path.Join(stackID, depID))
-	d.Set("output_name", query.StackDependencyReference.OutputName)
-	d.Set("input_name", query.StackDependencyReference.InputName)
-	d.Set("trigger_always", query.StackDependencyReference.TriggerAlways)
-
-	return nil
+	return resourceStackDependencyReferenceRead(ctx, d, meta)
 }
 
 func resourceStackDependencyReferenceDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

@@ -21,18 +21,24 @@ import (
 
 const listPageSize = 50
 
+// pageFetcher returns one page of objects. Types without a search query return
+// everything and an empty PageInfo.
+type pageFetcher[T any] func(ctx context.Context, client *internal.Client, input search.SearchInput) ([]T, search.PageInfo, error)
+
 // sdkListResource lists the objects of an SDKv2 resource type. T is the API
 // object the resource's populate function takes.
 type sdkListResource[T any] struct {
-	typeName string
-	singular string
-	plural   string
-	resource func() *schema.Resource
-	// fetchPage returns one page of objects. Types without a search query return
-	// everything and an empty PageInfo.
-	fetchPage func(ctx context.Context, client *internal.Client, input search.SearchInput) ([]T, search.PageInfo, error)
+	typeName  string
+	singular  string
+	plural    string
+	resource  func() *schema.Resource
+	fetchPage pageFetcher[T]
 	populate  func(d *schema.ResourceData, object *T) diag.Diagnostics
 	name      func(object *T) string
+
+	// Optional. Paged after fetchPage, with the same predicates, for children
+	// that hang off more than one kind of parent.
+	moreSources []pageFetcher[T]
 
 	// Optional. keep drops objects the search could not filter out.
 	keep func(filter *listFilter, object *T) bool
@@ -114,42 +120,45 @@ func (l *sdkListResource[T]) List(ctx context.Context, req list.ListRequest, str
 	}
 
 	stream.Results = func(push func(list.ListResult) bool) {
-		input := search.SearchInput{First: graphql.NewInt(graphql.Int(pageSize)), Predicates: &predicates}
 		var count int64
 
-		for {
-			objects, pageInfo, err := l.fetchPage(ctx, l.client, input)
-			if err != nil {
-				result := req.NewListResult(ctx)
-				result.Diagnostics.AddError(errorSummary, err.Error())
-				push(result)
-				return
-			}
+		for _, fetchPage := range append([]pageFetcher[T]{l.fetchPage}, l.moreSources...) {
+			input := search.SearchInput{First: graphql.NewInt(graphql.Int(pageSize)), Predicates: &predicates}
 
-			for i := range objects {
-				object := &objects[i]
-				if l.keep != nil && !l.keep(filter, object) {
-					continue
-				}
-
-				result := sdkListResult(ctx, req, r, l.name(object), func(d *schema.ResourceData) diag.Diagnostics {
-					return l.populate(d, object)
-				})
-				if !push(result) || result.Diagnostics.HasError() {
+			for {
+				objects, pageInfo, err := fetchPage(ctx, l.client, input)
+				if err != nil {
+					result := req.NewListResult(ctx)
+					result.Diagnostics.AddError(errorSummary, err.Error())
+					push(result)
 					return
 				}
 
-				if count++; req.Limit > 0 && count >= req.Limit {
-					return
+				for i := range objects {
+					object := &objects[i]
+					if l.keep != nil && !l.keep(filter, object) {
+						continue
+					}
+
+					result := sdkListResult(ctx, req, r, l.name(object), func(d *schema.ResourceData) diag.Diagnostics {
+						return l.populate(d, object)
+					})
+					if !push(result) || result.Diagnostics.HasError() {
+						return
+					}
+
+					if count++; req.Limit > 0 && count >= req.Limit {
+						return
+					}
 				}
-			}
 
-			if !pageInfo.HasNextPage {
-				return
-			}
+				if !pageInfo.HasNextPage {
+					break
+				}
 
-			after := graphql.String(pageInfo.EndCursor)
-			input.After = &after
+				after := graphql.String(pageInfo.EndCursor)
+				input.After = &after
+			}
 		}
 	}
 }

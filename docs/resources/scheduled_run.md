@@ -79,6 +79,7 @@ resource "spacelift_scheduled_run" "k8s-core-custom" {
 
 - `id` (String) The ID of this resource.
 - `next_schedule` (Number) Timestamp (unix timestamp) of when the next run will be scheduled.
+- `stack_ulid` (String) ULID of the stack the scheduled run belongs to
 
 <a id="nestedblock--runtime_config"></a>
 ### Nested Schema for `runtime_config`

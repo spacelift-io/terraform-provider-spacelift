@@ -15,7 +15,7 @@ import (
 )
 
 func resourceWebhook() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_webhook` represents a webhook endpoint to which Spacelift " +
 			"sends the POST request about run state changes.",
@@ -111,8 +111,22 @@ func resourceWebhook() *schema.Resource {
 				Optional:    true,
 				Default:     false,
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack or module the webhook belongs to",
+				Computed:    true,
+			},
 		},
+	}, webhookImportID, "stack_ulid", "id")
+}
+
+func webhookImportID(ctx context.Context, identity map[string]string, meta any) (string, error) {
+	projectType, project, err := projectByULID[parentObject](ctx, meta, identity["stack_ulid"])
+	if err != nil {
+		return "", err
 	}
+
+	return projectType + "/" + project.ID + "/" + identity["id"], nil
 }
 
 func resourceWebhookCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -209,13 +223,11 @@ func resourceModuleWebhookRead(ctx context.Context, d *schema.ResourceData, meta
 		return removeFromState(d, "webhook")
 	}
 
-	d.SetId(webhookID)
-	d.Set("enabled", module.Integrations.Webhooks[webhookIndex].Enabled)
-	d.Set("endpoint", module.Integrations.Webhooks[webhookIndex].Endpoint)
-	d.Set("secret", "")
-	d.Set("retry_on_failure", module.Integrations.Webhooks[webhookIndex].RetryOnFailure)
-
-	return nil
+	return populateWebhook(d, &childObject[structs.Webhook]{
+		ParentType: "module",
+		Parent:     parentObject{ID: module.ID, ULID: module.ULID},
+		Object:     module.Integrations.Webhooks[webhookIndex],
+	})
 }
 
 func resourceStackWebhookRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -249,11 +261,27 @@ func resourceStackWebhookRead(ctx context.Context, d *schema.ResourceData, meta 
 		return removeFromState(d, "webhook")
 	}
 
-	d.SetId(webhookID)
-	d.Set("enabled", stack.Integrations.Webhooks[webhookIndex].Enabled)
-	d.Set("endpoint", stack.Integrations.Webhooks[webhookIndex].Endpoint)
+	return populateWebhook(d, &childObject[structs.Webhook]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stack.ID, ULID: stack.ULID},
+		Object:     stack.Integrations.Webhooks[webhookIndex],
+	})
+}
+
+func populateWebhook(d *schema.ResourceData, webhook *childObject[structs.Webhook]) diag.Diagnostics {
+	d.SetId(webhook.Object.ID)
+	webhook.setParentID(d)
+	if err := internal.SetIdentity(d, "id", webhook.Object.ID); err != nil {
+		return diag.FromErr(err)
+	}
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": webhook.Parent.ULID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("enabled", webhook.Object.Enabled)
+	d.Set("endpoint", webhook.Object.Endpoint)
 	d.Set("secret", "")
-	d.Set("retry_on_failure", stack.Integrations.Webhooks[webhookIndex].RetryOnFailure)
+	d.Set("retry_on_failure", webhook.Object.RetryOnFailure)
 
 	return nil
 }

@@ -23,7 +23,7 @@ type ScheduledTask struct {
 }
 
 func resourceScheduledTask() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_scheduled_task` represents a scheduling configuration " +
 			"for a Stack. It will trigger task on the given schedule or timestamp",
@@ -48,6 +48,11 @@ func resourceScheduledTask() *schema.Resource {
 				Type:        schema.TypeString,
 				Description: "ID of the schedule",
 				Optional:    true,
+				Computed:    true,
+			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack the scheduled task belongs to",
 				Computed:    true,
 			},
 			"command": {
@@ -79,7 +84,7 @@ func resourceScheduledTask() *schema.Resource {
 				ConflictsWith: []string{"at"},
 			},
 		},
-	}
+	}, stackImportID("schedule_id"), "stack_ulid", "schedule_id")
 }
 
 func resourceScheduledTaskCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -123,8 +128,6 @@ func resourceScheduledTaskCreate(ctx context.Context, d *schema.ResourceData, me
 }
 
 func resourceScheduledTaskRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	var err error
-
 	idParts := strings.SplitN(d.Id(), "/", 2)
 	if len(idParts) != 2 {
 		return diag.Errorf("unexpected resource ID: %s", d.Id())
@@ -132,16 +135,9 @@ func resourceScheduledTaskRead(ctx context.Context, d *schema.ResourceData, meta
 
 	stackID, scheduleID := idParts[0], idParts[1]
 
-	if err = d.Set("stack_id", stackID); err != nil {
-		return diag.Errorf("could not set \"stack_id\"")
-	}
-
-	if err = d.Set("schedule_id", scheduleID); err != nil {
-		return diag.Errorf("could not set \"schedule_id\"")
-	}
-
 	var query struct {
 		Stack *struct {
+			ULID          string                 `graphql:"ulid"`
 			ScheduledTask *structs.ScheduledTask `graphql:"scheduledTask(id: $id)"`
 		} `graphql:"stack(id: $stack)"`
 	}
@@ -156,11 +152,19 @@ func resourceScheduledTaskRead(ctx context.Context, d *schema.ResourceData, meta
 		return removeFromState(d, "scheduled task")
 	}
 
-	if err := structs.PopulateTaskSchedule(d, query.Stack.ScheduledTask); err != nil {
-		return diag.Errorf("could not populate scheduled `task` config: %v", err)
+	return populateScheduledTask(d, &childObject[structs.ScheduledTask]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     *query.Stack.ScheduledTask,
+	})
+}
+
+func populateScheduledTask(d *schema.ResourceData, schedule *childObject[structs.ScheduledTask]) diag.Diagnostics {
+	if err := populateSchedule(d, schedule, schedule.Object.ID); err != nil {
+		return diag.FromErr(err)
 	}
 
-	return nil
+	return diag.FromErr(structs.PopulateTaskSchedule(d, &schedule.Object))
 }
 
 func resourceScheduledTaskUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

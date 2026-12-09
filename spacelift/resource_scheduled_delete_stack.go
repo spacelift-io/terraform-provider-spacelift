@@ -15,7 +15,7 @@ import (
 )
 
 func resourceScheduledDeleteStack() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_scheduled_delete_stack` represents a scheduling configuration " +
 			"for a Stack. It will trigger a stack deletion task at the given timestamp.",
@@ -42,6 +42,11 @@ func resourceScheduledDeleteStack() *schema.Resource {
 				Optional:    true,
 				Computed:    true,
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack the scheduled delete belongs to",
+				Computed:    true,
+			},
 			"at": {
 				Type:             schema.TypeInt,
 				Description:      "Timestamp (unix timestamp) at which time the scheduling should happen.",
@@ -55,7 +60,7 @@ func resourceScheduledDeleteStack() *schema.Resource {
 				Optional:    true,
 			},
 		},
-	}
+	}, stackImportID("schedule_id"), "stack_ulid", "schedule_id")
 }
 
 func resourceScheduledDeleteStackCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -84,8 +89,6 @@ func resourceScheduledDeleteStackCreate(ctx context.Context, d *schema.ResourceD
 }
 
 func resourceScheduledDeleteStackRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	var err error
-
 	idParts := strings.SplitN(d.Id(), "/", 2)
 	if len(idParts) != 2 {
 		return diag.Errorf("unexpected resource ID: %s", d.Id())
@@ -93,16 +96,9 @@ func resourceScheduledDeleteStackRead(ctx context.Context, d *schema.ResourceDat
 
 	stackID, scheduleID := idParts[0], idParts[1]
 
-	if err = d.Set("stack_id", stackID); err != nil {
-		return diag.Errorf("could not set \"stack_id\"")
-	}
-
-	if err = d.Set("schedule_id", scheduleID); err != nil {
-		return diag.Errorf("could not set \"schedule_id\"")
-	}
-
 	var query struct {
 		Stack *struct {
+			ULID            string                        `graphql:"ulid"`
 			ScheduledDelete *structs.ScheduledStackDelete `graphql:"scheduledDelete(id: $id)"`
 		} `graphql:"stack(id: $stack)"`
 	}
@@ -115,11 +111,19 @@ func resourceScheduledDeleteStackRead(ctx context.Context, d *schema.ResourceDat
 		return removeFromState(d, "scheduled delete stack")
 	}
 
-	if err := structs.PopulateDeleteStackSchedule(d, query.Stack.ScheduledDelete); err != nil {
-		return diag.Errorf("could not populate scheduled stack_delete: %v", err)
+	return populateScheduledDeleteStack(d, &childObject[structs.ScheduledStackDelete]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     *query.Stack.ScheduledDelete,
+	})
+}
+
+func populateScheduledDeleteStack(d *schema.ResourceData, schedule *childObject[structs.ScheduledStackDelete]) diag.Diagnostics {
+	if err := populateSchedule(d, schedule, schedule.Object.ID); err != nil {
+		return diag.FromErr(err)
 	}
 
-	return nil
+	return diag.FromErr(structs.PopulateDeleteStackSchedule(d, &schedule.Object))
 }
 
 func resourceScheduledDeleteStackUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

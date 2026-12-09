@@ -27,10 +27,13 @@ type Integrations struct {
 		Region                      *string `graphql:"region"`
 	} `graphql:"aws"`
 	DriftDetection DriftDetectionIntegration `graphql:"driftDetection"`
-	Webhooks       []struct {
-		ID             string `graphql:"id"`
-		Enabled        bool   `graphql:"enabled"`
-		Endpoint       string `graphql:"endpoint"`
-		RetryOnFailure *bool  `graphql:"retryOnFailure"`
-	} `graphql:"webhooks"`
+	Webhooks       []Webhook                 `graphql:"webhooks"`
+}
+
+// Webhook is a webhook endpoint of a Stack or a Module.
+type Webhook struct {
+	ID             string `graphql:"id"`
+	Enabled        bool   `graphql:"enabled"`
+	Endpoint       string `graphql:"endpoint"`
+	RetryOnFailure *bool  `graphql:"retryOnFailure"`
 }
