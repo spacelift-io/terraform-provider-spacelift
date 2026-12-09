@@ -45,7 +45,9 @@ resource "spacelift_policy_attachment" "no-weekend-deploys" {
 
 ### Read-Only
 
+- `attachment_id` (String) Internal ID of the attachment entity
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack or module the policy is attached to
 
 ## Import
 

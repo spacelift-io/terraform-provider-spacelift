@@ -43,6 +43,7 @@ resource "spacelift_drift_detection" "core-infra-production-drift-detection" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack the drift detection belongs to
 
 ## Import
 

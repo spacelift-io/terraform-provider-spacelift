@@ -13,6 +13,17 @@ type AzureIntegrationAttachment struct {
 	Write          bool    `graphql:"write"`
 }
 
+// StackAzureIntegrationAttachment is the same attachment, embedded in its
+// Stack or Module.
+type StackAzureIntegrationAttachment struct {
+	ID             string  `graphql:"id"`
+	IntegrationID  string  `graphql:"integrationId"`
+	Read           bool    `graphql:"read"`
+	SubscriptionID *string `graphql:"subscriptionId"`
+	Write          bool    `graphql:"write"`
+	IsAutoattached bool    `graphql:"isAutoattached"`
+}
+
 // PopulateResourceData populates Terraform resource data with the contents of
 // the AzureIntegration attachment.
 func (i *AzureIntegrationAttachment) PopulateResourceData(d *schema.ResourceData) {

@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -43,8 +45,13 @@ func TestStackDependencyResource(t *testing.T) {
 		testStepsMux(t, []resource.TestStep{
 			{
 				Config: config(""),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("dependency_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("stack_id", StartsWith("my-first-stack")),
 					Attribute("depends_on_stack_id", StartsWith("my-second-stack")),
@@ -62,6 +69,11 @@ func TestStackDependencyResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config("trigger_always = false"),
@@ -106,6 +118,11 @@ func TestStackDependencyResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("my-first-stack-%s/my-second-stack-%s", randomID, randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})

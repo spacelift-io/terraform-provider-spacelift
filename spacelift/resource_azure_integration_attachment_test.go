@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -37,8 +39,13 @@ func TestAzureIntegrationAttachmentResource(t *testing.T) {
 						integration_id = spacelift_azure_integration.test.id
 					}
 				`, randomID, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					AttributeNotPresent("module_id"),
 					Attribute("stack_id", IsNotEmpty()),
@@ -52,6 +59,11 @@ func TestAzureIntegrationAttachmentResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: fmt.Sprintf(`
@@ -104,8 +116,13 @@ func TestAzureIntegrationAttachmentResource(t *testing.T) {
 						integration_id = spacelift_azure_integration.test.id
 					}
 				`, randomID, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("module_id", IsNotEmpty()),
 					AttributeNotPresent("stack_id"),
 				),

@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -37,8 +39,13 @@ func TestMountedFileResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config(true),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("relative_path")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("checksum", Equals("fb13e7977b7548a324b598e155b5b5ba3dcca2dad5789abe1411a88fa544be9b")),
 					Attribute("context_id", Contains(randomID)),
@@ -51,6 +58,11 @@ func TestMountedFileResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config(false),
@@ -98,6 +110,12 @@ func TestMountedFileResource(t *testing.T) {
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"content", "content_wo_version"},
 			},
+			{
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateKind:    resource.ImportBlockWithResourceIdentity,
+				ExpectNonEmptyPlan: true,
+			},
 		})
 	})
 
@@ -119,8 +137,13 @@ func TestMountedFileResource(t *testing.T) {
 					relative_path = "bacon.txt"
 				}
 			`, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("relative_path")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("module_id", Equals(fmt.Sprintf("terraform-default-test-module-%s", randomID))),
 					Attribute("write_only", Equals("true")),
 				),
@@ -129,6 +152,11 @@ func TestMountedFileResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})
@@ -151,8 +179,13 @@ func TestMountedFileResource(t *testing.T) {
 					relative_path = "bacon.txt"
 				}
 			`, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("relative_path")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("stack_id", StartsWith("test-stack-")),
 					Attribute("stack_id", Contains(randomID)),
 				),
@@ -161,6 +194,11 @@ func TestMountedFileResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})

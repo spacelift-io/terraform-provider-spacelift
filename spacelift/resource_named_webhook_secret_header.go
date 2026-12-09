@@ -3,10 +3,12 @@ package spacelift
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/pkg/errors"
 	"github.com/shurcooL/graphql"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
@@ -15,7 +17,7 @@ import (
 )
 
 func resourceNamedWebhookSecretHeader() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_named_webhook_secret_header` represents secret key value combination used as a custom header" +
 			"when delivering webhook requests. It depends on `spacelift_named_webhook` resource which should exist.",
@@ -41,6 +43,11 @@ func resourceNamedWebhookSecretHeader() *schema.Resource {
 				Required:         true,
 				ValidateDiagFunc: validations.DisallowEmptyString,
 				ForceNew:         true,
+			},
+			"webhook_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the named webhook the header is set on",
+				Computed:    true,
 			},
 			"value": {
 				Type:             schema.TypeString,
@@ -72,7 +79,25 @@ func resourceNamedWebhookSecretHeader() *schema.Resource {
 				RequiredWith:  []string{"value_wo"},
 			},
 		},
+	}, namedWebhookSecretHeaderImportID, "webhook_ulid", "key")
+}
+
+func namedWebhookSecretHeaderImportID(ctx context.Context, identity map[string]string, meta any) (string, error) {
+	var query struct {
+		Webhook *struct {
+			ID string `graphql:"id"`
+		} `graphql:"namedWebhooksIntegration(id: $id)"`
 	}
+
+	if err := meta.(*internal.Client).Query(ctx, "NamedWebhookByULID", &query, map[string]any{"id": toID(identity["webhook_ulid"])}); err != nil {
+		return "", errors.Wrap(err, "could not query for named webhook")
+	}
+
+	if query.Webhook == nil {
+		return "", errors.Errorf("no named webhook has the ULID %s", identity["webhook_ulid"])
+	}
+
+	return query.Webhook.ID + "/" + identity["key"], nil
 }
 
 func resourceNamedWebhookSecretHeaderCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -131,23 +156,22 @@ func resourceNamedWebhookSecretHeaderRead(ctx context.Context, d *schema.Resourc
 		return removeFromState(d, "named webhook secret header")
 	}
 
-	wh := query.Webhook
-
-	found := false
-	for _, sh := range wh.SecretHeaders {
-		if sh == variableKey {
-			d.Set("key", sh)
-			found = true
-			break
-		}
-	}
-
 	// If we didn't fail adding the key this should never happen.
-	if !found {
+	if !slices.Contains(query.Webhook.SecretHeaders, variableKey) {
 		return removeFromState(d, "named webhook secret header")
 	}
 
-	return nil
+	return populateNamedWebhookSecretHeader(d, &childObject[string]{
+		Parent: parentObject{ID: resourceID, ULID: query.Webhook.ULID},
+		Object: variableKey,
+	})
+}
+
+func populateNamedWebhookSecretHeader(d *schema.ResourceData, header *childObject[string]) diag.Diagnostics {
+	d.SetId(header.Parent.ID + "/" + header.Object)
+	d.Set("webhook_id", header.Parent.ID)
+
+	return diag.FromErr(internal.SetIdentityAttributes(d, map[string]string{"webhook_ulid": header.Parent.ULID, "key": header.Object}))
 }
 
 func resourceNamedWebhookSecretHeaderDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
