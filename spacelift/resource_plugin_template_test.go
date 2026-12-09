@@ -7,6 +7,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -52,8 +54,12 @@ hooks:
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config,
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("ulid", IsNotEmpty()),
 					Attribute("name", StartsWith("Provider test plugin template")),
 					Attribute("description", Equals("Test plugin template")),
 					SetEquals("labels", "test", "terraform"),
@@ -66,6 +72,11 @@ hooks:
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})

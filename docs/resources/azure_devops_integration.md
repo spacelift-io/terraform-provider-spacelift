@@ -66,6 +66,7 @@ resource "spacelift_azure_devops_integration" "example-write-only" {
 ### Read-Only
 
 - `id` (String) Azure DevOps integration id.
+- `ulid` (String) Globally unique identifier (ULID) of the Azure DevOps integration
 - `webhook_password` (String, Sensitive) Password for webhooks originating from Azure DevOps repositories
 - `webhook_url` (String) URL for webhooks originating from Azure DevOps repositories
 

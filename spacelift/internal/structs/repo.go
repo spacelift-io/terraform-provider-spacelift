@@ -6,6 +6,7 @@ import "github.com/shurcooL/graphql"
 // code directly in Spacelift. Its ID is the repo slug, not a database ID.
 type Repo struct {
 	ID          string   `graphql:"id"`
+	ULID        string   `graphql:"ulid"`
 	Name        string   `graphql:"name"`
 	Description string   `graphql:"description"`
 	Labels      []string `graphql:"labels"`

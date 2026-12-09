@@ -10,8 +10,9 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs"
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs/vcs"
@@ -95,8 +96,12 @@ func TestAzureDevOpsIntegrationResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: configAzureDevOps(descr, "null", "null", "null", !useGitCheckout),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("ulid", IsNotEmpty()),
 					Attribute(azureDevopsName, Equals(name)),
 					Attribute(azureDevopsOrganizationURL, Equals(organization)),
 					Attribute(azureDevopsUserFacingHost, Equals(testConfig.SourceCode.AzureDevOps.SpaceLevel.UserFacingHost)),
@@ -113,6 +118,13 @@ func TestAzureDevOpsIntegrationResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{azureDevopsPersonalAccessToken},
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				// personal_access_token is never read back, so the import plans an update.
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: configAzureDevOps("new descr", `["new label1"]`, `["Project One"]`, `"`+vcs.CheckTypeAggregated+`"`, useGitCheckout),
@@ -200,7 +212,7 @@ func TestAzureDevOpsIntegrationResource(t *testing.T) {
 
 func TestHandleAzureDevopsIntegrationUpdateResult(t *testing.T) {
 	t.Run("keeps state intact on update error", func(t *testing.T) {
-		data := schema.TestResourceDataRaw(t, resourceAzureDevopsIntegration().Schema, map[string]interface{}{})
+		data := resourceAzureDevopsIntegration().TestResourceData()
 		data.SetId("existing-id")
 
 		diags := handleAzureDevopsIntegrationUpdateResult(data, &structs.AzureDevOpsRepoIntegration{}, errors.New("boom"))
@@ -215,7 +227,7 @@ func TestHandleAzureDevopsIntegrationUpdateResult(t *testing.T) {
 	})
 
 	t.Run("applies mutation results on success", func(t *testing.T) {
-		data := schema.TestResourceDataRaw(t, resourceAzureDevopsIntegration().Schema, map[string]interface{}{})
+		data := resourceAzureDevopsIntegration().TestResourceData()
 		data.SetId("existing-id")
 
 		integration := &structs.AzureDevOpsRepoIntegration{

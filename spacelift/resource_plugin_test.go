@@ -7,6 +7,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -36,8 +38,12 @@ func TestPluginResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config("foo", "test-label"),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("ulid", IsNotEmpty()),
 					Attribute("name", StartsWith("Provider test plugin foo")),
 					Attribute("plugin_template_id", Equals("infracost")),
 					Attribute("stack_label", StartsWith("test-label")),
@@ -50,6 +56,13 @@ func TestPluginResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"parameters"},
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				// parameters are never read back, so the import plans a replacement.
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: config("bar", "test-label"),

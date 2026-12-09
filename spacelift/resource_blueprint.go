@@ -14,7 +14,7 @@ import (
 )
 
 func resourceBlueprint() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("blueprint", &schema.Resource{
 		Description: "" +
 			"`spacelift_blueprint` represents a Spacelift blueprint, which allows you " +
 			"to easily create stacks using a templating engine. " +
@@ -71,7 +71,7 @@ func resourceBlueprint() *schema.Resource {
 				ForceNew:    true,
 			},
 		},
-	}
+	})
 }
 
 func validateStateEnum(in any, path cty.Path) diag.Diagnostics {
@@ -117,19 +117,28 @@ func resourceBlueprintRead(ctx context.Context, d *schema.ResourceData, meta any
 		return removeFromState(d, "blueprint")
 	}
 
-	d.Set("name", query.Blueprint.Name)
-	d.Set("space", query.Blueprint.Space.ID)
-	d.Set("description", query.Blueprint.Description)
-	d.Set("state", query.Blueprint.State)
+	return populateBlueprint(d, query.Blueprint)
+}
 
-	if query.Blueprint.RawTemplate == nil {
+func populateBlueprint(d *schema.ResourceData, blueprint *structs.Blueprint) diag.Diagnostics {
+	d.SetId(blueprint.ID)
+	if err := internal.SetULID(d, blueprint.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("name", blueprint.Name)
+	d.Set("space", blueprint.Space.ID)
+	d.Set("description", blueprint.Description)
+	d.Set("state", blueprint.State)
+
+	if blueprint.RawTemplate == nil {
 		d.Set("template", "")
 	} else {
-		d.Set("template", *query.Blueprint.RawTemplate)
+		d.Set("template", *blueprint.RawTemplate)
 	}
 
 	labels := schema.NewSet(schema.HashString, []any{})
-	for _, label := range query.Blueprint.Labels {
+	for _, label := range blueprint.Labels {
 		labels.Add(label)
 	}
 	d.Set("labels", labels)

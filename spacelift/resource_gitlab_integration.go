@@ -14,7 +14,7 @@ import (
 )
 
 func resourceGitLabIntegration() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("GitLab integration", &schema.Resource{
 		Description:   "`spacelift_gitlab_integration` represents an integration with a GitLab instance",
 		CreateContext: resourceGitLabIntegrationCreate,
 		ReadContext:   resourceGitLabIntegrationRead,
@@ -141,7 +141,7 @@ func resourceGitLabIntegration() *schema.Resource {
 				Computed:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourceGitLabIntegrationCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -173,9 +173,7 @@ func resourceGitLabIntegrationCreate(ctx context.Context, d *schema.ResourceData
 		return diag.Errorf("could not create the GitLab integration: %v", internal.FromSpaceliftError(err))
 	}
 
-	fillGitLabIntegrationResults(d, &mutation.CreateGitLabIntegration)
-
-	return nil
+	return populateGitLabIntegration(d, &mutation.CreateGitLabIntegration)
 }
 
 func resourceGitLabIntegrationRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -190,11 +188,9 @@ func resourceGitLabIntegrationRead(ctx context.Context, d *schema.ResourceData, 
 
 	if query.GitLabIntegration == nil {
 		return removeFromState(d, "GitLab integration")
-	} else {
-		fillGitLabIntegrationResults(d, query.GitLabIntegration)
 	}
 
-	return nil
+	return populateGitLabIntegration(d, query.GitLabIntegration)
 }
 
 func resourceGitLabIntegrationUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -227,9 +223,7 @@ func resourceGitLabIntegrationUpdate(ctx context.Context, d *schema.ResourceData
 		ret = append(ret, diag.Errorf("could not update the GitLab integration: %v", internal.FromSpaceliftError(err))...)
 	}
 
-	fillGitLabIntegrationResults(d, &mutation.UpdateGitLabIntegration)
-
-	return ret
+	return append(ret, populateGitLabIntegration(d, &mutation.UpdateGitLabIntegration)...)
 }
 
 func resourceGitLabIntegrationDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -250,8 +244,12 @@ func resourceGitLabIntegrationDelete(ctx context.Context, d *schema.ResourceData
 	return nil
 }
 
-func fillGitLabIntegrationResults(d *schema.ResourceData, gitLabIntegration *structs.GitLabIntegration) {
+func populateGitLabIntegration(d *schema.ResourceData, gitLabIntegration *structs.GitLabIntegration) diag.Diagnostics {
 	d.SetId(gitLabIntegration.ID)
+	if err := internal.SetULID(d, gitLabIntegration.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set(gitLabName, gitLabIntegration.Name)
 	d.Set(gitLabSpaceID, gitLabIntegration.Space.ID)
 	d.Set(gitLabIsDefault, gitLabIntegration.IsDefault)
@@ -268,4 +266,6 @@ func fillGitLabIntegrationResults(d *schema.ResourceData, gitLabIntegration *str
 		labels.Add(label)
 	}
 	d.Set(gitLabLabels, labels)
+
+	return nil
 }

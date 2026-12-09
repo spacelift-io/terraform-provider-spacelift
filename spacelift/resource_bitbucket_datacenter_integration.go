@@ -19,7 +19,7 @@ const (
 )
 
 func resourceBitbucketDatacenterIntegration() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("Bitbucket Datacenter integration", &schema.Resource{
 		Description: "`spacelift_bitbucket_datacenter_integration` represents details of a bitbucket datacenter integration",
 
 		CreateContext: resourceBitbucketDatacenterIntegrationCreate,
@@ -133,7 +133,7 @@ func resourceBitbucketDatacenterIntegration() *schema.Resource {
 				Optional:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourceBitbucketDatacenterIntegrationCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -166,9 +166,7 @@ func resourceBitbucketDatacenterIntegrationCreate(ctx context.Context, d *schema
 		return diag.Errorf("could not create the bitbucket datacenter integration: %v", internal.FromSpaceliftError(err))
 	}
 
-	fillBitbucketDatacenterIntegrationResults(d, &mutation.CreateBitbucketDatacenterIntegration)
-
-	return nil
+	return populateBitbucketDatacenterIntegration(d, &mutation.CreateBitbucketDatacenterIntegration)
 }
 
 func resourceBitbucketDatacenterIntegrationRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -183,11 +181,9 @@ func resourceBitbucketDatacenterIntegrationRead(ctx context.Context, d *schema.R
 
 	if query.BitbucketDatacenterIntegration == nil {
 		return removeFromState(d, "Bitbucket Datacenter integration")
-	} else {
-		fillBitbucketDatacenterIntegrationResults(d, query.BitbucketDatacenterIntegration)
 	}
 
-	return nil
+	return populateBitbucketDatacenterIntegration(d, query.BitbucketDatacenterIntegration)
 }
 
 func resourceBitbucketDatacenterIntegrationUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -221,9 +217,7 @@ func resourceBitbucketDatacenterIntegrationUpdate(ctx context.Context, d *schema
 		ret = append(ret, diag.Errorf("could not update the bitbucket datacenter integration: %v", internal.FromSpaceliftError(err))...)
 	}
 
-	fillBitbucketDatacenterIntegrationResults(d, &mutation.UpdateBitbucketDatacenterIntegration)
-
-	return ret
+	return append(ret, populateBitbucketDatacenterIntegration(d, &mutation.UpdateBitbucketDatacenterIntegration)...)
 }
 
 func resourceBitbucketDatacenterIntegrationDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -244,9 +238,13 @@ func resourceBitbucketDatacenterIntegrationDelete(ctx context.Context, d *schema
 	return nil
 }
 
-func fillBitbucketDatacenterIntegrationResults(d *schema.ResourceData, bitbucketDatacenterIntegration *structs.BitbucketDatacenterIntegration) {
+func populateBitbucketDatacenterIntegration(d *schema.ResourceData, bitbucketDatacenterIntegration *structs.BitbucketDatacenterIntegration) diag.Diagnostics {
 	// Note: the access token is not exposed in the API.
 	d.SetId(bitbucketDatacenterIntegration.ID)
+	if err := internal.SetULID(d, bitbucketDatacenterIntegration.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set(bitbucketDatacenterAPIHost, bitbucketDatacenterIntegration.APIHost)
 	d.Set(bitbucketDatacenterUsername, bitbucketDatacenterIntegration.Username)
 	d.Set(bitbucketDatacenterUserFacingHost, bitbucketDatacenterIntegration.UserFacingHost)
@@ -264,4 +262,6 @@ func fillBitbucketDatacenterIntegrationResults(d *schema.ResourceData, bitbucket
 	d.Set(bitbucketDatacenterLabels, labels)
 	d.Set(bitbucketDatacenterVCSChecks, bitbucketDatacenterIntegration.VCSChecks)
 	d.Set(bitbucketDatacenterUseGitCheckout, bitbucketDatacenterIntegration.UseGitCheckout)
+
+	return nil
 }

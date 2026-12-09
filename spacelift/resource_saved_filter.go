@@ -25,7 +25,16 @@ func resourceSavedFilter() *schema.Resource {
 		DeleteContext: resourceSavedFilterDelete,
 
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: schema.ImportStatePassthroughWithIdentity("id"),
+		},
+
+		Identity: &schema.ResourceIdentity{
+			Version: 0,
+			SchemaFunc: func() map[string]*schema.Schema {
+				return map[string]*schema.Schema{
+					"id": {Type: schema.TypeString, RequiredForImport: true},
+				}
+			},
 		},
 
 		Schema: map[string]*schema.Schema{
@@ -113,6 +122,15 @@ func resourceSavedFilterRead(ctx context.Context, d *schema.ResourceData, meta a
 	filter := query.Filter
 	if filter == nil {
 		return removeFromState(d, "saved filter")
+	}
+
+	return populateSavedFilter(d, filter)
+}
+
+func populateSavedFilter(d *schema.ResourceData, filter *structs.SavedFilter) diag.Diagnostics {
+	d.SetId(filter.ID)
+	if err := internal.SetIdentity(d, "id", filter.ID); err != nil {
+		return diag.FromErr(err)
 	}
 
 	d.Set("name", filter.Name)
