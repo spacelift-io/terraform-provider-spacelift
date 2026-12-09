@@ -3,6 +3,7 @@ package structs
 // BitbucketDatacenterIntegration represents the bitbucket datacenter integration data relevant to the provider.
 type BitbucketDatacenterIntegration struct {
 	ID        string `graphql:"id"`
+	ULID      string `graphql:"ulid"`
 	Name      string `graphql:"name"`
 	IsDefault bool   `graphql:"isDefault"`
 	Space     struct {

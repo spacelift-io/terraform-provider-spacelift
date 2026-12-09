@@ -3,6 +3,7 @@ package structs
 // PluginTemplate represents a Spacelift Plugin Template.
 type PluginTemplate struct {
 	ID          string                    `graphql:"id"`
+	ULID        string                    `graphql:"ulid"`
 	IsGlobal    bool                      `graphql:"isGlobal"`
 	Name        string                    `graphql:"name"`
 	Description *string                   `graphql:"description"`

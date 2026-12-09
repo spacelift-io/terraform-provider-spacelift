@@ -29,5 +29,5 @@ description: |-
 
 - `created_at` (Number) Unix timestamp when the template was created
 - `id` (String) The ID of this resource.
-- `ulid` (String) Unique ULID of the template
+- `ulid` (String) Globally unique identifier (ULID) of the template
 - `updated_at` (Number) Unix timestamp when the template was last updated

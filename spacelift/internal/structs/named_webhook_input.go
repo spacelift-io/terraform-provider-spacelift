@@ -5,6 +5,7 @@ import "github.com/shurcooL/graphql"
 // WebhooksIntegration represents the input required to create or update a webhook.
 type NamedWebhooksIntegration struct {
 	ID             string   `graphql:"id" json:"id"`
+	ULID           string   `graphql:"ulid" json:"ulid"`
 	Enabled        bool     `graphql:"enabled" json:"enabled"`
 	Endpoint       string   `graphql:"endpoint" json:"endpoint"`
 	Space          Space    `graphql:"space" json:"space"`

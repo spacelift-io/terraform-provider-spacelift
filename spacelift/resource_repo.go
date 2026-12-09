@@ -14,7 +14,7 @@ import (
 )
 
 func resourceRepo() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("repo", &schema.Resource{
 		Description: "" +
 			"`spacelift_repo` represents a Spacelift repo - a built-in version " +
 			"control system storing infrastructure code directly in Spacelift, " +
@@ -77,7 +77,7 @@ func resourceRepo() *schema.Resource {
 				Computed:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourceRepoCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -99,9 +99,7 @@ func resourceRepoCreate(ctx context.Context, d *schema.ResourceData, meta any) d
 		return diag.Errorf("could not create the repo: %v", internal.FromSpaceliftError(err))
 	}
 
-	d.SetId(mutation.CreateRepo.ID)
-
-	return diag.FromErr(populateRepo(d, &mutation.CreateRepo))
+	return populateRepoResource(d, &mutation.CreateRepo)
 }
 
 func resourceRepoRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -119,7 +117,16 @@ func resourceRepoRead(ctx context.Context, d *schema.ResourceData, meta any) dia
 		return removeFromState(d, "repo")
 	}
 
-	return diag.FromErr(populateRepo(d, query.Repo))
+	return populateRepoResource(d, query.Repo)
+}
+
+func populateRepoResource(d *schema.ResourceData, repo *structs.Repo) diag.Diagnostics {
+	d.SetId(repo.ID)
+	if err := internal.SetULID(d, repo.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
+	return diag.FromErr(populateRepo(d, repo))
 }
 
 func resourceRepoUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -141,7 +148,7 @@ func resourceRepoUpdate(ctx context.Context, d *schema.ResourceData, meta any) d
 		return diag.Errorf("could not update the repo: %v", internal.FromSpaceliftError(err))
 	}
 
-	return diag.FromErr(populateRepo(d, &mutation.UpdateRepo))
+	return populateRepoResource(d, &mutation.UpdateRepo)
 }
 
 func resourceRepoDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

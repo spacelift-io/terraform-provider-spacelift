@@ -65,6 +65,7 @@ resource "spacelift_gitlab_integration" "example-write-only" {
 ### Read-Only
 
 - `id` (String) GitLab integration id.
+- `ulid` (String) Globally unique identifier (ULID) of the GitLab integration
 - `webhook_secret` (String, Sensitive) Secret for webhooks originating from GitLab repositories
 - `webhook_url` (String) URL for webhooks originating from GitLab repositories
 

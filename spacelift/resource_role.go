@@ -32,7 +32,16 @@ func resourceRole() *schema.Resource {
 		DeleteContext: resourceRoleDelete,
 
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: schema.ImportStatePassthroughWithIdentity("id"),
+		},
+
+		Identity: &schema.ResourceIdentity{
+			Version: 0,
+			SchemaFunc: func() map[string]*schema.Schema {
+				return map[string]*schema.Schema{
+					"id": {Type: schema.TypeString, RequiredForImport: true},
+				}
+			},
 		},
 
 		Schema: map[string]*schema.Schema{
@@ -115,7 +124,15 @@ func resourceRoleRead(ctx context.Context, d *schema.ResourceData, meta any) dia
 		return removeFromState(d, "role")
 	}
 
-	d.Set("id", role.ID)
+	return populateRole(d, role)
+}
+
+func populateRole(d *schema.ResourceData, role *structs.Role) diag.Diagnostics {
+	d.SetId(role.ID)
+	if err := internal.SetIdentity(d, "id", role.ID); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set("name", role.Name)
 	d.Set("slug", role.Slug)
 	d.Set("description", role.Description)

@@ -67,7 +67,16 @@ func resourceAIIntegration() *schema.Resource {
 		DeleteContext: resourceAIIntegrationDelete,
 
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: schema.ImportStatePassthroughWithIdentity("id"),
+		},
+
+		Identity: &schema.ResourceIdentity{
+			Version: 0,
+			SchemaFunc: func() map[string]*schema.Schema {
+				return map[string]*schema.Schema{
+					"id": {Type: schema.TypeString, RequiredForImport: true},
+				}
+			},
 		},
 
 		CustomizeDiff: customizeAIIntegrationDiff,
@@ -520,6 +529,10 @@ func resourceAIIntegrationRead(ctx context.Context, d *schema.ResourceData, meta
 // reports back from `bedrock.profiles`. Both data sources expose them.
 func setAIIntegrationState(d *schema.ResourceData, integration *structs.AIIntegration) error {
 	d.SetId(integration.ID)
+	if err := internal.SetIdentity(d, "id", integration.ID); err != nil {
+		return err
+	}
+
 	d.Set("name", integration.Name)
 	d.Set("ai_provider", integration.Provider)
 	d.Set("enabled", integration.Enabled)
