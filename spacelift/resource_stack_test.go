@@ -2663,6 +2663,7 @@ func TestStackResourceSpace(t *testing.T) {
 			},
 		})
 	})
+
 }
 
 // getConfig returns a stack config with injected vendor config
@@ -2748,6 +2749,10 @@ func TestStackUpdateReadsStackAfterFailedMutation(t *testing.T) {
 	descriptionDiff := map[string]*terraform.ResourceAttrDiff{
 		"description": {Old: "old", New: "new"},
 	}
+	openTofuMigrationDiff := map[string]*terraform.ResourceAttrDiff{
+		"opentofu.#":         {Old: "0", New: "1"},
+		"opentofu.0.version": {Old: "", New: "~> 1.13.0"},
+	}
 	vendorChangeDiff := map[string]*terraform.ResourceAttrDiff{
 		"ansible.#":          {Old: "0", New: "1"},
 		"ansible.0.playbook": {Old: "", New: "main.yml"},
@@ -2780,6 +2785,13 @@ func TestStackUpdateReadsStackAfterFailedMutation(t *testing.T) {
 			body:      missingBody,
 			want:      migrateError,
 			wantState: map[string]string{"id": "stack-id", "description": "old", "ansible.#": "0", "terragrunt.#": "0"},
+		},
+		{
+			name:      "OpenTofu migration fails and read succeeds",
+			diff:      openTofuMigrationDiff,
+			body:      terraformBody,
+			want:      migrateError,
+			wantState: map[string]string{"id": "stack-id", "description": "backend", "ansible.#": "0", "terragrunt.#": "0"},
 		},
 		{
 			name:      "update fails and read succeeds",

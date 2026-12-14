@@ -1052,8 +1052,24 @@ func resourceStackRead(ctx context.Context, d *schema.ResourceData, meta any) di
 }
 
 func resourceStackUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	// Check if vendor migration is needed (terraform <-> terragrunt).
-	if targetVendor := vendorMigrationDirection(d); targetVendor != "" {
+	// Check if vendor migration is needed (terraform <-> terragrunt, terraform -> opentofu).
+	targetVendor := vendorMigrationDirection(d)
+
+	// Adding the opentofu block migrates a Terraform stack to OpenTofu. The live
+	// vendor decides, not the state: a stack migrated in the dashboard still has
+	// the terraform_* attributes in the state.
+	if oldCount, newCount := d.GetChange("opentofu.#"); targetVendor == "" && oldCount.(int) == 0 && newCount.(int) > 0 {
+		stack, err := getStackByID(ctx, meta.(*internal.Client), d.Id())
+		if err != nil {
+			return readAfterFailedMutation(ctx, d, meta, diag.Errorf("could not migrate stack vendor: %v", err))
+		}
+
+		if stack != nil && stack.VendorConfig.Typename == structs.StackConfigVendorTerraform {
+			targetVendor = structs.StackVendorOpenTofu
+		}
+	}
+
+	if targetVendor != "" {
 		var migrateMutation struct {
 			MigrateVendor structs.Stack `graphql:"stackMigrateVendor(id: $id, targetVendor: $targetVendor, config: $config)"`
 		}
@@ -1542,6 +1558,8 @@ func buildMigrationConfig(d *schema.ResourceData, targetVendor structs.StackVend
 	case structs.StackVendorTerraform:
 		labels := []graphql.String{graphql.String("terragrunt")}
 		config.Labels = &labels
+	case structs.StackVendorOpenTofu:
+		return nil // The API rejects a config for this migration.
 	}
 
 	return config
