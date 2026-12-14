@@ -1351,24 +1351,39 @@ func TestStackResource(t *testing.T) {
 			{
 				Config: getConfig(`opentofu {
 						enable_cpu_profiling = false
+						lockfile_readonly    = true
 					}`),
 				Check: Resource(
 					resourceName,
 					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 				),
 			},
 			{
-				// The attribute is Computed: omitting it must keep the stored
-				// value instead of resetting it to the API default. The
-				// workspace change forces an update, so the backend receives
-				// a null enableCPUProfiling.
+				// The attributes are Computed: omitting them must keep the
+				// stored values instead of resetting them to the API defaults.
+				// The workspace change forces an update, so the backend
+				// receives a null enableCPUProfiling and lockfileReadonly.
 				Config: getConfig(`opentofu {
-						workspace = "cpu-profiling-keep"
+						workspace = "computed-keep"
 					}`),
 				Check: Resource(
 					resourceName,
-					Attribute("opentofu.0.workspace", Equals("cpu-profiling-keep")),
+					Attribute("opentofu.0.workspace", Equals("computed-keep")),
 					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
+				),
+			},
+			{
+				Config: getConfig(`opentofu {
+						workspace            = "computed-keep"
+						enable_cpu_profiling = true
+						lockfile_readonly    = false
+					}`),
+				Check: Resource(
+					resourceName,
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("false")),
 				),
 			},
 		})

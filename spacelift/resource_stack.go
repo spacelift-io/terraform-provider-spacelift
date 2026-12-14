@@ -622,9 +622,9 @@ func resourceStack() *schema.Resource {
 						},
 						"lockfile_readonly": {
 							Type:        schema.TypeBool,
-							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. Defaults to `false`.",
+							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. When unset on create, defaults to `false`. When unset on update, keeps the current value.",
 							Optional:    true,
-							Default:     false,
+							Computed:    true,
 						},
 						"use_smart_sanitization": {
 							Type:        schema.TypeBool,
@@ -1364,6 +1364,7 @@ func getVendorConfig(d *schema.ResourceData) *structs.VendorConfigInput {
 		settings := opentofu[0].(map[string]any)
 
 		opentofuConfig.EnableCPUProfiling = getOptionalBlockBool(d, "opentofu", "enable_cpu_profiling")
+		opentofuConfig.LockfileReadonly = getOptionalBlockBool(d, "opentofu", "lockfile_readonly")
 
 		if logging, ok := settings["logging"].([]any); ok && len(logging) > 0 {
 			loggingSettings := logging[0].(map[string]any)
@@ -1374,10 +1375,6 @@ func getVendorConfig(d *schema.ResourceData) *structs.VendorConfigInput {
 
 		if v, ok := settings["external_state_access"]; ok {
 			opentofuConfig.ExternalStateAccessEnabled = toOptionalBool(v)
-		}
-
-		if v, ok := settings["lockfile_readonly"]; ok {
-			opentofuConfig.LockfileReadonly = toOptionalBool(v)
 		}
 
 		if v, ok := settings["use_smart_sanitization"]; ok {
