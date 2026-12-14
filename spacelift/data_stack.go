@@ -371,6 +371,11 @@ func dataStack() *schema.Resource {
 							Description: "Indicates whether you can access the Stack state file from other stacks or outside of Spacelift.",
 							Computed:    true,
 						},
+						"lockfile_readonly": {
+							Type:        schema.TypeBool,
+							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`.",
+							Computed:    true,
+						},
 						"use_smart_sanitization": {
 							Type:        schema.TypeBool,
 							Description: "Indicates whether runs on this will use OpenTofu's sensitive value system to sanitize the outputs of state and plans in Spacelift instead of sanitizing all fields.",

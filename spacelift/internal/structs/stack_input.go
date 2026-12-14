@@ -95,6 +95,7 @@ type OpenTofuInput struct {
 	Concise                    *graphql.Boolean `json:"concise"`
 	EnableCPUProfiling         *graphql.Boolean `json:"enableCPUProfiling"`
 	ExternalStateAccessEnabled *graphql.Boolean `json:"externalStateAccessEnabled"`
+	LockfileReadonly           *graphql.Boolean `json:"lockfileReadonly"`
 	UseSmartSanitization       *graphql.Boolean `json:"useSmartSanitization"`
 	Version                    *graphql.String  `json:"version"`
 	WorkflowTool               *graphql.String  `json:"workflowTool"`

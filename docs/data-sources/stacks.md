@@ -279,6 +279,7 @@ Read-Only:
 
 - `enable_cpu_profiling` (Boolean)
 - `external_state_access` (Boolean)
+- `lockfile_readonly` (Boolean)
 - `logging` (List of Object) (see [below for nested schema](#nestedobjatt--stacks--opentofu--logging))
 - `use_smart_sanitization` (Boolean)
 - `version` (String)

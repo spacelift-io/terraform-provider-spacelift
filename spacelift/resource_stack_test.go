@@ -1338,6 +1338,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("true")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("true")),
 					Attribute("opentofu.0.external_state_access", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("false")),
 					Attribute("opentofu.0.workflow_tool", Equals("OPENTOFU")),
 
 					Attribute("cloudformation.#", Equals("0")),
@@ -1385,6 +1386,7 @@ func TestStackResource(t *testing.T) {
 						}
 						use_smart_sanitization = false
 						external_state_access  = true
+						lockfile_readonly      = true
 					}`),
 				Check: Resource(
 					resourceName,
@@ -1396,6 +1398,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 					Attribute("opentofu.0.workflow_tool", Equals("OPENTOFU")),
 
 					Attribute("cloudformation.#", Equals("0")),
@@ -1421,6 +1424,7 @@ func TestStackResource(t *testing.T) {
 						}
 						use_smart_sanitization = false
 						external_state_access  = true
+						lockfile_readonly      = true
 						workflow_tool          = "CUSTOM"
 					}`),
 				Check: Resource(
@@ -1432,6 +1436,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 					Attribute("opentofu.0.workflow_tool", Equals("CUSTOM")),
 
 					Attribute("cloudformation.#", Equals("0")),

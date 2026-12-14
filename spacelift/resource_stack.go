@@ -620,6 +620,12 @@ func resourceStack() *schema.Resource {
 							Optional:    true,
 							Default:     false,
 						},
+						"lockfile_readonly": {
+							Type:        schema.TypeBool,
+							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. Defaults to `false`.",
+							Optional:    true,
+							Default:     false,
+						},
 						"use_smart_sanitization": {
 							Type:        schema.TypeBool,
 							Description: "Indicates whether runs on this will use OpenTofu's sensitive value system to sanitize the outputs of state and plans in Spacelift instead of sanitizing all fields. Defaults to `true`.",
@@ -1368,6 +1374,10 @@ func getVendorConfig(d *schema.ResourceData) *structs.VendorConfigInput {
 
 		if v, ok := settings["external_state_access"]; ok {
 			opentofuConfig.ExternalStateAccessEnabled = toOptionalBool(v)
+		}
+
+		if v, ok := settings["lockfile_readonly"]; ok {
+			opentofuConfig.LockfileReadonly = toOptionalBool(v)
 		}
 
 		if v, ok := settings["use_smart_sanitization"]; ok {
