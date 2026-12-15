@@ -622,7 +622,7 @@ func resourceStack() *schema.Resource {
 						},
 						"lockfile_readonly": {
 							Type:        schema.TypeBool,
-							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. When unset on create, defaults to `false`. When unset on update, keeps the current value.",
+							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. The `CUSTOM` workflow tool does not support this setting, and the `init` command template must use `.LockfileReadonly` to add the flag. When unset on create, defaults to `false`. When unset on update, keeps the current value.",
 							Optional:    true,
 							Computed:    true,
 						},
