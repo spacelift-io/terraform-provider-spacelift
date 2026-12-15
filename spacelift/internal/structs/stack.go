@@ -114,6 +114,7 @@ type Stack struct {
 			Concise                    bool    `graphql:"concise"`
 			EnableCPUProfiling         bool    `graphql:"enableCPUProfiling"`
 			ExternalStateAccessEnabled bool    `graphql:"externalStateAccessEnabled"`
+			LockfileReadonly           bool    `graphql:"lockfileReadonly"`
 			UseSmartSanitization       bool    `graphql:"useSmartSanitization"`
 			Version                    *string `graphql:"version"`
 			WorkflowTool               *string `graphql:"openTofuWorkflowTool:workflowTool"`
@@ -240,6 +241,7 @@ func (s *Stack) IaCSettings() (string, map[string]any) {
 				"concise": s.VendorConfig.OpenTofu.Concise,
 			}},
 			"external_state_access":  s.VendorConfig.OpenTofu.ExternalStateAccessEnabled,
+			"lockfile_readonly":      s.VendorConfig.OpenTofu.LockfileReadonly,
 			"use_smart_sanitization": s.VendorConfig.OpenTofu.UseSmartSanitization,
 			"version":                s.VendorConfig.OpenTofu.Version,
 			"workflow_tool":          s.VendorConfig.OpenTofu.WorkflowTool,
@@ -452,6 +454,7 @@ func PopulateStack(d *schema.ResourceData, stack *Stack) diag.Diagnostics {
 					"concise": stack.VendorConfig.OpenTofu.Concise,
 				}},
 				"external_state_access":  stack.VendorConfig.OpenTofu.ExternalStateAccessEnabled,
+				"lockfile_readonly":      stack.VendorConfig.OpenTofu.LockfileReadonly,
 				"use_smart_sanitization": stack.VendorConfig.OpenTofu.UseSmartSanitization,
 				"version":                stack.VendorConfig.OpenTofu.Version,
 				"workflow_tool":          stack.VendorConfig.OpenTofu.WorkflowTool,

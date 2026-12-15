@@ -1338,6 +1338,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("true")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("true")),
 					Attribute("opentofu.0.external_state_access", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("false")),
 					Attribute("opentofu.0.workflow_tool", Equals("OPENTOFU")),
 
 					Attribute("cloudformation.#", Equals("0")),
@@ -1350,24 +1351,39 @@ func TestStackResource(t *testing.T) {
 			{
 				Config: getConfig(`opentofu {
 						enable_cpu_profiling = false
+						lockfile_readonly    = true
 					}`),
 				Check: Resource(
 					resourceName,
 					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 				),
 			},
 			{
-				// The attribute is Computed: omitting it must keep the stored
-				// value instead of resetting it to the API default. The
-				// workspace change forces an update, so the backend receives
-				// a null enableCPUProfiling.
+				// The attributes are Computed: omitting them must keep the
+				// stored values instead of resetting them to the API defaults.
+				// The workspace change forces an update, so the backend
+				// receives a null enableCPUProfiling and lockfileReadonly.
 				Config: getConfig(`opentofu {
-						workspace = "cpu-profiling-keep"
+						workspace = "computed-keep"
 					}`),
 				Check: Resource(
 					resourceName,
-					Attribute("opentofu.0.workspace", Equals("cpu-profiling-keep")),
+					Attribute("opentofu.0.workspace", Equals("computed-keep")),
 					Attribute("opentofu.0.enable_cpu_profiling", Equals("false")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
+				),
+			},
+			{
+				Config: getConfig(`opentofu {
+						workspace            = "computed-keep"
+						enable_cpu_profiling = true
+						lockfile_readonly    = false
+					}`),
+				Check: Resource(
+					resourceName,
+					Attribute("opentofu.0.enable_cpu_profiling", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("false")),
 				),
 			},
 		})
@@ -1385,6 +1401,7 @@ func TestStackResource(t *testing.T) {
 						}
 						use_smart_sanitization = false
 						external_state_access  = true
+						lockfile_readonly      = true
 					}`),
 				Check: Resource(
 					resourceName,
@@ -1396,6 +1413,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 					Attribute("opentofu.0.workflow_tool", Equals("OPENTOFU")),
 
 					Attribute("cloudformation.#", Equals("0")),
@@ -1421,6 +1439,7 @@ func TestStackResource(t *testing.T) {
 						}
 						use_smart_sanitization = false
 						external_state_access  = true
+						lockfile_readonly      = true
 						workflow_tool          = "CUSTOM"
 					}`),
 				Check: Resource(
@@ -1432,6 +1451,7 @@ func TestStackResource(t *testing.T) {
 					Attribute("opentofu.0.logging.0.concise", Equals("false")),
 					Attribute("opentofu.0.use_smart_sanitization", Equals("false")),
 					Attribute("opentofu.0.external_state_access", Equals("true")),
+					Attribute("opentofu.0.lockfile_readonly", Equals("true")),
 					Attribute("opentofu.0.workflow_tool", Equals("CUSTOM")),
 
 					Attribute("cloudformation.#", Equals("0")),

@@ -620,6 +620,12 @@ func resourceStack() *schema.Resource {
 							Optional:    true,
 							Default:     false,
 						},
+						"lockfile_readonly": {
+							Type:        schema.TypeBool,
+							Description: "Indicates whether Spacelift runs `tofu init` with `-lockfile=readonly`. OpenTofu then fails init when the required providers differ from the dependency lock file, and only warns about other lock file changes. The `CUSTOM` workflow tool does not support this setting, and the `init` command template must use `.LockfileReadonly` to add the flag. When unset on create, defaults to `false`. When unset on update, keeps the current value.",
+							Optional:    true,
+							Computed:    true,
+						},
 						"use_smart_sanitization": {
 							Type:        schema.TypeBool,
 							Description: "Indicates whether runs on this will use OpenTofu's sensitive value system to sanitize the outputs of state and plans in Spacelift instead of sanitizing all fields. Defaults to `true`.",
@@ -1358,6 +1364,7 @@ func getVendorConfig(d *schema.ResourceData) *structs.VendorConfigInput {
 		settings := opentofu[0].(map[string]any)
 
 		opentofuConfig.EnableCPUProfiling = getOptionalBlockBool(d, "opentofu", "enable_cpu_profiling")
+		opentofuConfig.LockfileReadonly = getOptionalBlockBool(d, "opentofu", "lockfile_readonly")
 
 		if logging, ok := settings["logging"].([]any); ok && len(logging) > 0 {
 			loggingSettings := logging[0].(map[string]any)
