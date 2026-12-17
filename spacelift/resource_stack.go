@@ -70,6 +70,10 @@ func resourceStack() *schema.Resource {
 				}
 			}
 
+			if err := validateOpenTofuMigration(diff); err != nil {
+				return err
+			}
+
 			oldUSM, newUSM := diff.GetChange("terragrunt.0.use_state_management")
 			oldTGCount, newTGCount := diff.GetChange("terragrunt.#")
 			isMigration := oldTGCount.(int) != newTGCount.(int)
@@ -586,7 +590,7 @@ func resourceStack() *schema.Resource {
 			"opentofu": {
 				Type:          schema.TypeList,
 				ConflictsWith: []string{"ansible", "cloudformation", "kubernetes", "pulumi", "terraform_version", "terraform_workflow_tool", "terraform_workspace", "terraform_smart_sanitization", "terraform_external_state_access", "terragrunt"},
-				Description:   "OpenTofu-specific configuration. Presence means this Stack is a native OpenTofu Stack.",
+				Description:   "OpenTofu-specific configuration. Presence means this Stack is a native OpenTofu Stack. Adding this block to a Stack that uses the Terraform vendor with `terraform_workflow_tool = \"OPEN_TOFU\"` migrates the Stack to the native OpenTofu vendor. The Stack must have no active runs.",
 				Optional:      true,
 				MaxItems:      1,
 				Elem: &schema.Resource{
@@ -1058,8 +1062,24 @@ func resourceStackRead(ctx context.Context, d *schema.ResourceData, meta any) di
 }
 
 func resourceStackUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	// Check if vendor migration is needed (terraform <-> terragrunt).
-	if targetVendor := vendorMigrationDirection(d); targetVendor != "" {
+	// Check if vendor migration is needed (terraform <-> terragrunt, terraform -> opentofu).
+	targetVendor := vendorMigrationDirection(d)
+
+	// Adding the opentofu block migrates a Terraform stack to OpenTofu. The live
+	// vendor decides, not the state: a stack migrated in the dashboard still has
+	// the terraform_* attributes in the state.
+	if oldCount, newCount := d.GetChange("opentofu.#"); targetVendor == "" && oldCount.(int) == 0 && newCount.(int) > 0 {
+		stack, err := getStackByID(ctx, meta.(*internal.Client), d.Id())
+		if err != nil {
+			return readAfterFailedMutation(ctx, d, meta, diag.Errorf("could not migrate stack vendor: %v", err))
+		}
+
+		if stack != nil && stack.VendorConfig.Typename == structs.StackConfigVendorTerraform {
+			targetVendor = structs.StackVendorOpenTofu
+		}
+	}
+
+	if targetVendor != "" {
 		var migrateMutation struct {
 			MigrateVendor structs.Stack `graphql:"stackMigrateVendor(id: $id, targetVendor: $targetVendor, config: $config)"`
 		}
@@ -1549,9 +1569,37 @@ func buildMigrationConfig(d *schema.ResourceData, targetVendor structs.StackVend
 	case structs.StackVendorTerraform:
 		labels := []graphql.String{graphql.String("terragrunt")}
 		config.Labels = &labels
+	case structs.StackVendorOpenTofu:
+		return nil // The API rejects a config for this migration.
 	}
 
 	return config
+}
+
+// validateOpenTofuMigration fails the plan when it adds the opentofu block to a
+// Terraform stack that Spacelift cannot migrate. Without this check the plan
+// passes and the apply fails.
+func validateOpenTofuMigration(diff *schema.ResourceDiff) error {
+	if oldCount, newCount := diff.GetChange("opentofu.#"); oldCount.(int) != 0 || newCount.(int) == 0 {
+		return nil
+	}
+
+	// A change from another vendor is not a migration: Spacelift rejects it on apply.
+	for _, vendor := range []string{"ansible", "cloudformation", "kubernetes", "pulumi", "terragrunt"} {
+		if oldCount, _ := diff.GetChange(vendor + ".#"); oldCount.(int) > 0 {
+			return nil
+		}
+	}
+
+	if oldTool, _ := diff.GetChange("terraform_workflow_tool"); oldTool.(string) != "OPEN_TOFU" {
+		return fmt.Errorf(
+			"cannot migrate a stack with the %q workflow tool to OpenTofu; "+
+				"only stacks with the OPEN_TOFU workflow tool can migrate",
+			oldTool,
+		)
+	}
+
+	return nil
 }
 
 func getStrings(d *schema.ResourceData, fieldName string) []graphql.String {
