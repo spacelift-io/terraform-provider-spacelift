@@ -64,6 +64,7 @@ resource "spacelift_stack" "this" {
 - `created_at` (Number) Unix timestamp of when the repo was created
 - `id` (String) The ID of this resource.
 - `stacks` (List of String) IDs (slugs) of the stacks using this repo as their source code provider
+- `ulid` (String) Globally unique identifier (ULID) of the repo
 - `updated_at` (Number) Unix timestamp of when the repo was last updated
 
 ## Import

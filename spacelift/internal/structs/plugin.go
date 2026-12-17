@@ -3,6 +3,7 @@ package structs
 // Plugin represents a Spacelift Plugin.
 type Plugin struct {
 	ID           string `graphql:"id"`
+	ULID         string `graphql:"ulid"`
 	Name         string `graphql:"name"`
 	SpaceDetails struct {
 		ID string `graphql:"id"`

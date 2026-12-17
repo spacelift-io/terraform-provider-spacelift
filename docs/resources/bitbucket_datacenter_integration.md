@@ -75,6 +75,7 @@ resource "spacelift_bitbucket_datacenter_integration" "private-write-only" {
 ### Read-Only
 
 - `id` (String) Bitbucket Datacenter integration id.
+- `ulid` (String) Globally unique identifier (ULID) of the Bitbucket Datacenter integration
 - `webhook_secret` (String, Sensitive) Secret for webhooks originating from Bitbucket repositories
 - `webhook_url` (String) URL for webhooks originating from Bitbucket repositories
 

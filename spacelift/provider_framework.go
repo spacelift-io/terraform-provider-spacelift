@@ -143,6 +143,18 @@ func (p *frameworkProvider) ListResources(_ context.Context) []func() list.ListR
 		NewWorkerPoolListResource,
 		NewAWSIntegrationListResource,
 		NewAzureIntegrationListResource,
+		NewAIIntegrationListResource,
+		NewPluginListResource,
+		NewRepoListResource,
+		NewNamedWebhookListResource,
+		NewTemplateListResource,
+		NewBlueprintListResource,
+		NewAzureDevopsIntegrationListResource,
+		NewBitbucketDatacenterIntegrationListResource,
+		NewGitLabIntegrationListResource,
+		NewRoleListResource,
+		NewSavedFilterListResource,
+		NewPluginTemplateListResource,
 	}
 }
 
