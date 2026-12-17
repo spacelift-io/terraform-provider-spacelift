@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -40,8 +42,13 @@ func TestPolicyAttachmentResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config,
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("policy_id", Contains(randomID)),
 					Attribute("stack_id", Contains(randomID)),
@@ -52,6 +59,11 @@ func TestPolicyAttachmentResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("my-first-policy-%s/test-stack-%s", randomID, randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})
@@ -79,8 +91,13 @@ func TestPolicyAttachmentResource(t *testing.T) {
 					module_id = spacelift_module.test.id
 				}
 			`, randomID, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("policy_id", Contains(randomID)),
 					Attribute("module_id", Equals(fmt.Sprintf("terraform-default-test-module-%s", randomID))),
@@ -91,6 +108,11 @@ func TestPolicyAttachmentResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("my-first-policy-%s/terraform-default-test-module-%s", randomID, randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})

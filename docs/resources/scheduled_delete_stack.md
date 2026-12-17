@@ -42,6 +42,7 @@ resource "spacelift_scheduled_delete_stack" "k8s-core-delete" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack the scheduled delete belongs to
 
 ## Import
 

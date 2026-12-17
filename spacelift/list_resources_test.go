@@ -109,6 +109,113 @@ func TestListResources(t *testing.T) {
 	}
 }
 
+// TestListChildResources lists the types that are read through a parent. Each
+// parent search returns three parents, the first with an empty ULID, which must
+// be skipped.
+func TestListChildResources(t *testing.T) {
+	parents := func(prefix string, child node) []node {
+		nodes := []node{{"id": prefix + "0", "ulid": ""}, {"id": prefix + "1", "ulid": "U" + prefix + "1"}, {"id": prefix + "2", "ulid": "U" + prefix + "2"}}
+		for _, n := range nodes {
+			n["name"] = "Name " + n["id"].(string)
+			for k, v := range child {
+				n[k] = v
+			}
+		}
+		return nodes
+	}
+	stacks := func(child node) map[string][]node { return map[string][]node{"searchStacks": parents("S", child)} }
+	projects := func(child node) map[string][]node {
+		return map[string][]node{"searchStacks": parents("S", child), "searchModules": parents("M", child)}
+	}
+	// Attachments made by an autoattach label must be skipped.
+	attachments := func(field, other string) map[string][]node {
+		return projects(node{field: []node{{"id": "A1", other: "X"}, {"id": "auto", other: "Y", "isAutoattached": true}}})
+	}
+	// Each list must keep its own type of config element.
+	config := node{"config": []node{
+		{"id": "VAR", "type": "ENVIRONMENT_VARIABLE", "checksum": "c1", "value": "v"},
+		{"id": "file.txt", "type": "FILE_MOUNT", "checksum": "c2"},
+	}}
+	configs := map[string][]node{"searchStacks": parents("S", config), "searchModules": parents("M", config), "searchContexts": parents("C", config)}
+	schedule := []string{"* * * * *"}
+
+	for _, tc := range []struct {
+		typeName string
+		identity []string
+		fields   map[string][]node
+		// The resource ID and the identity of each result.
+		want []string
+	}{
+		{"spacelift_webhook", []string{"stack_ulid", "id"},
+			projects(node{"integrations": node{"webhooks": []node{{"id": "W1", "endpoint": "https://example.com"}}}}),
+			[]string{"W1 US1,W1", "W1 US2,W1", "W1 UM1,W1", "W1 UM2,W1"}},
+		{"spacelift_drift_detection", []string{"stack_ulid"},
+			map[string][]node{"searchStacks": append(
+				parents("S", node{"integrations": node{"driftDetection": node{"schedule": schedule}}}),
+				node{"id": "none", "ulid": "UNONE", "name": "none", "integrations": node{"driftDetection": node{"schedule": []string{}}}},
+				node{"id": "null", "ulid": "UNULL", "name": "null", "integrations": nil},
+			)},
+			[]string{"S1 US1", "S2 US2"}},
+		{"spacelift_scheduled_run", []string{"stack_ulid", "schedule_id"},
+			stacks(node{"scheduledRuns": []node{{"id": "R1", "name": "nightly", "cronSchedule": schedule}}}),
+			[]string{"S1/R1 US1,R1", "S2/R1 US2,R1"}},
+		{"spacelift_scheduled_task", []string{"stack_ulid", "schedule_id"},
+			stacks(node{"scheduledTasks": []node{{"id": "T1", "command": "ls", "cronSchedule": schedule}}}),
+			[]string{"S1/T1 US1,T1", "S2/T1 US2,T1"}},
+		{"spacelift_scheduled_delete_stack", []string{"stack_ulid", "schedule_id"},
+			stacks(node{"scheduledDeletes": []node{{"id": "D1", "timestampSchedule": 5}}}),
+			[]string{"S1/D1 US1,D1", "S2/D1 US2,D1"}},
+		{"spacelift_context_attachment", []string{"stack_ulid", "attachment_id"}, attachments("attachedContexts", "contextId"),
+			[]string{"X/A1 US1,A1", "X/A1 US2,A1", "X/A1 UM1,A1", "X/A1 UM2,A1"}},
+		{"spacelift_policy_attachment", []string{"stack_ulid", "attachment_id"}, attachments("attachedPolicies", "policyId"),
+			[]string{"X/A1 US1,A1", "X/A1 US2,A1", "X/A1 UM1,A1", "X/A1 UM2,A1"}},
+		{"spacelift_aws_integration_attachment", []string{"stack_ulid", "attachment_id"}, attachments("attachedAwsIntegrations", "integrationId"),
+			[]string{"X/S1 US1,A1", "X/S2 US2,A1", "X/M1 UM1,A1", "X/M2 UM2,A1"}},
+		{"spacelift_azure_integration_attachment", []string{"stack_ulid", "attachment_id"}, attachments("attachedAzureIntegrations", "integrationId"),
+			[]string{"X/S1 US1,A1", "X/S2 US2,A1", "X/M1 UM1,A1", "X/M2 UM2,A1"}},
+		{"spacelift_stack_dependency", []string{"stack_ulid", "dependency_id"},
+			stacks(node{"dependsOn": []node{{"id": "D1", "stack": node{"id": "S"}, "dependsOnStack": node{"id": "other"}}}}),
+			[]string{"S/D1 US1,D1", "S/D1 US2,D1"}},
+		{"spacelift_stack_dependency_reference", []string{"stack_ulid", "dependency_id", "reference_id"},
+			stacks(node{"dependsOn": []node{{"id": "D1", "references": []node{{"id": "R1", "inputName": "in", "outputName": "out"}}}}}),
+			[]string{"S1/D1/R1 US1,D1,R1", "S2/D1/R1 US2,D1,R1"}},
+		{"spacelift_named_webhook_secret_header", []string{"webhook_ulid", "key"},
+			map[string][]node{"searchNamedWebhooksIntegrations": parents("W", node{"secretHeaders": []string{"k1", "k2"}})},
+			[]string{"W1/k1 UW1,k1", "W1/k2 UW1,k2", "W2/k1 UW2,k1", "W2/k2 UW2,k2"}},
+		{"spacelift_environment_variable", []string{"parent_ulid", "name"}, configs,
+			[]string{"stack/S1/VAR US1,VAR", "stack/S2/VAR US2,VAR", "module/M1/VAR UM1,VAR", "module/M2/VAR UM2,VAR", "context/C1/VAR UC1,VAR", "context/C2/VAR UC2,VAR"}},
+		{"spacelift_mounted_file", []string{"parent_ulid", "relative_path"}, configs,
+			[]string{"stack/S1/file.txt US1,file.txt", "stack/S2/file.txt US2,file.txt", "module/M1/file.txt UM1,file.txt", "module/M2/file.txt UM2,file.txt", "context/C1/file.txt UC1,file.txt", "context/C2/file.txt UC2,file.txt"}},
+	} {
+		t.Run(tc.typeName, func(t *testing.T) {
+			url, _ := fakeListAPIs(t, tc.fields)
+			server, schemas := newListTestProvider(t, url)
+			resourceType := schemas.ResourceSchemas[tc.typeName].ValueType()
+			identityType := tftypes.Object{AttributeTypes: map[string]tftypes.Type{}}
+			for _, attribute := range tc.identity {
+				identityType.AttributeTypes[attribute] = tftypes.String
+			}
+
+			var got []string
+			for _, result := range listResults(t, server, schemas, tc.typeName, nil, 0, true) {
+				var identity []string
+				for _, attribute := range tc.identity {
+					value := stringAttribute(t, result.Identity.IdentityData, identityType, attribute)
+					if attr := stringAttribute(t, result.Resource, resourceType, attribute); attr != value {
+						t.Errorf("resource %s %q does not match identity %q", attribute, attr, value)
+					}
+					identity = append(identity, value)
+				}
+				if result.DisplayName == "" {
+					t.Errorf("%v has no display name", identity)
+				}
+				got = append(got, stringAttribute(t, result.Resource, resourceType, "id")+" "+strings.Join(identity, ","))
+			}
+			assertStrings(t, got, tc.want...)
+		})
+	}
+}
+
 // TestListPredicates checks the filters reach the search API as predicates.
 func TestListPredicates(t *testing.T) {
 	str := func(v string) tftypes.Value { return tftypes.NewValue(tftypes.String, v) }
@@ -198,8 +305,14 @@ func TestListConfigErrors(t *testing.T) {
 // read by ID with a query of its own. It returns its URL and the predicates of
 // each search request.
 func fakeListAPI(t *testing.T, field string, nodes []node) (string, *[]string) {
+	return fakeListAPIs(t, map[string][]node{field: nodes})
+}
+
+// fakeListAPIs is fakeListAPI for several query fields.
+func fakeListAPIs(t *testing.T, fields map[string][]node) (string, *[]string) {
 	var predicates []string
 	readByID := regexp.MustCompile(`(\w+)\(id: \$id\)`)
+	search := regexp.MustCompile(`(search\w+)\(input: \$input\)`)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -216,21 +329,27 @@ func fakeListAPI(t *testing.T, field string, nodes []node) (string, *[]string) {
 			t.Errorf("could not decode request: %v", err)
 		}
 
+		searched := search.FindStringSubmatch(body.Query)
+
 		var output any
 		switch {
 		case r.Header.Get("Spacelift-GraphQL-Query") == "ListSpaceTree":
 			output = node{"spaces": []node{{"id": "root", "parentSpace": nil}, {"id": "a", "parentSpace": "root"}}}
 		case body.Variables.ID != "":
 			var found node
-			for _, n := range nodes {
-				if n["id"] == body.Variables.ID && n["unreadable"] == nil {
-					found = n
+			for _, nodes := range fields {
+				for _, n := range nodes {
+					if n["id"] == body.Variables.ID && n["unreadable"] == nil {
+						found = n
+					}
 				}
 			}
 			output = node{readByID.FindStringSubmatch(body.Query)[1]: found}
-		case !strings.HasPrefix(field, "search"):
-			output = node{field: nodes}
+		case searched == nil:
+			output = fields
 		default:
+			field := searched[1]
+			nodes := fields[field]
 			predicates = append(predicates, string(body.Variables.Input.Predicates))
 			// The last node is on the second page.
 			page, hasNext := nodes[:max(len(nodes)-1, 0)], len(nodes) > 0

@@ -155,6 +155,20 @@ func (p *frameworkProvider) ListResources(_ context.Context) []func() list.ListR
 		NewRoleListResource,
 		NewSavedFilterListResource,
 		NewPluginTemplateListResource,
+		NewWebhookListResource,
+		NewDriftDetectionListResource,
+		NewScheduledRunListResource,
+		NewScheduledTaskListResource,
+		NewScheduledDeleteStackListResource,
+		NewContextAttachmentListResource,
+		NewPolicyAttachmentListResource,
+		NewAWSIntegrationAttachmentListResource,
+		NewAzureIntegrationAttachmentListResource,
+		NewStackDependencyListResource,
+		NewStackDependencyReferenceListResource,
+		NewNamedWebhookSecretHeaderListResource,
+		NewEnvironmentVariableListResource,
+		NewMountedFileListResource,
 	}
 }
 

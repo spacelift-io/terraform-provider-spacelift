@@ -12,6 +12,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs"
@@ -162,8 +164,13 @@ func TestNamedWebhookSecretHeaderResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config(),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("webhook_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("key")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("webhook_ulid", IsNotEmpty()),
 					Attribute("id", Equals(fmt.Sprintf("%s/%s", randomID, "thisisakey"))),
 					Attribute("key", Equals("thisisakey")),
 					Attribute("value", Equals("thisisavalue")),
@@ -172,6 +179,12 @@ func TestNamedWebhookSecretHeaderResource(t *testing.T) {
 			{
 				ResourceName: resourceName,
 				ImportState:  true,
+			},
+			{
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateKind:    resource.ImportBlockWithResourceIdentity,
+				ExpectNonEmptyPlan: true,
 			},
 		})
 	})
@@ -213,6 +226,12 @@ func TestNamedWebhookSecretHeaderResource(t *testing.T) {
 				ResourceName:            resourceName,
 				ImportState:             true,
 				ImportStateVerifyIgnore: []string{"secret", "secret_wo_version", "value", "value_wo_version"},
+			},
+			{
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateKind:    resource.ImportBlockWithResourceIdentity,
+				ExpectNonEmptyPlan: true,
 			},
 		})
 	})

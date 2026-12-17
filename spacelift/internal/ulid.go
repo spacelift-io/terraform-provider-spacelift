@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
-	"github.com/pkg/errors"
 )
 
 // WithULID adds a computed ulid attribute, a {ulid} identity and import by
@@ -42,9 +41,5 @@ func WithULID(objectName string, r *schema.Resource) *schema.Resource {
 }
 
 func SetULID(d *schema.ResourceData, ulid string) error {
-	if err := d.Set("ulid", ulid); err != nil {
-		return errors.Wrap(err, "could not set ulid")
-	}
-
-	return SetIdentity(d, "ulid", ulid)
+	return SetIdentityAttributes(d, map[string]string{"ulid": ulid})
 }

@@ -16,7 +16,7 @@ import (
 )
 
 func resourceAWSIntegrationAttachment() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_aws_integration_attachment` represents the attachment between " +
 			"a reusable AWS integration and a single stack or module.",
@@ -69,8 +69,15 @@ func resourceAWSIntegrationAttachment() *schema.Resource {
 				Description: "Internal ID of the attachment entity",
 				Computed:    true,
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack or module the integration is attached to",
+				Computed:    true,
+			},
 		},
-	}
+	}, attachmentImportID(awsIntegrationAttachments, func(attachment *structs.StackAWSIntegrationAttachment) (string, string) {
+		return attachment.ID, attachment.IntegrationID
+	}), "stack_ulid", "attachment_id")
 }
 
 func resourceAWSIntegrationAttachmentCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -118,8 +125,9 @@ func resourceAWSIntegrationAttachmentAttach(ctx context.Context, client *interna
 func resourceAWSIntegrationAttachmentRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	var query struct {
 		AWSIntegration *struct {
-			Attachment *structs.AWSIntegrationAttachment `graphql:"attachedStack(id: $projectId)"`
+			Attachment *structs.AWSIntegrationAttachment `graphql:"attachedStack(id: $project)"`
 		} `graphql:"awsIntegration(id: $integrationId)"`
+		projectULID
 	}
 
 	idComponents := strings.SplitN(d.Id(), "/", 2)
@@ -130,7 +138,7 @@ func resourceAWSIntegrationAttachmentRead(ctx context.Context, d *schema.Resourc
 
 	variables := map[string]any{
 		"integrationId": toID(integrationID),
-		"projectId":     toID(projectID),
+		"project":       toID(projectID),
 	}
 
 	if err := meta.(*internal.Client).Query(ctx, "awsIntegrationAttachmentRead", &query, variables); err != nil {
@@ -141,10 +149,25 @@ func resourceAWSIntegrationAttachmentRead(ctx context.Context, d *schema.Resourc
 		return removeFromState(d, "AWS integration attachment")
 	}
 
-	query.AWSIntegration.Attachment.PopulateResourceData(d)
+	attachment := query.AWSIntegration.Attachment
 
-	// This is to allow importing.
-	d.Set("integration_id", integrationID)
+	return populateAWSIntegrationAttachment(d, &childObject[structs.StackAWSIntegrationAttachment]{
+		ParentType: projectType(attachment.IsModule),
+		Parent:     parentObject{ID: projectID, ULID: query.ulid()},
+		Object:     structs.StackAWSIntegrationAttachment{ID: attachment.ID, IntegrationID: integrationID, Read: attachment.Read, Write: attachment.Write},
+	})
+}
+
+func populateAWSIntegrationAttachment(d *schema.ResourceData, attachment *childObject[structs.StackAWSIntegrationAttachment]) diag.Diagnostics {
+	d.SetId(fmt.Sprintf("%s/%s", attachment.Object.IntegrationID, attachment.Parent.ID))
+	attachment.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": attachment.Parent.ULID, "attachment_id": attachment.Object.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("integration_id", attachment.Object.IntegrationID)
+	d.Set("read", attachment.Object.Read)
+	d.Set("write", attachment.Object.Write)
 
 	return nil
 }

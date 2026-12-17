@@ -17,7 +17,7 @@ import (
 )
 
 func resourceContextAttachment() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_context_attachment` represents a Spacelift attachment of a " +
 			"single context to a single stack or module, with a predefined priority.",
@@ -58,8 +58,20 @@ func resourceContextAttachment() *schema.Resource {
 				Optional:    true,
 				ForceNew:    true,
 			},
+			"attachment_id": {
+				Type:        schema.TypeString,
+				Description: "Internal ID of the attachment entity",
+				Computed:    true,
+			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack or module the context is attached to",
+				Computed:    true,
+			},
 		},
-	}
+	}, attachmentImportID(contextAttachments, func(attachment *structs.StackContextAttachment) (string, string) {
+		return attachment.ID, attachment.ContextID
+	}), "stack_ulid", "attachment_id")
 }
 
 func resourceContextAttachmentCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -94,7 +106,7 @@ func resourceContextAttachmentCreate(ctx context.Context, d *schema.ResourceData
 
 	d.SetId(path.Join(contextID, mutation.AttachContext.ID))
 
-	return nil
+	return resourceContextAttachmentRead(ctx, d, meta)
 }
 
 func resourceContextAttachmentRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -107,13 +119,27 @@ func resourceContextAttachmentRead(ctx context.Context, d *schema.ResourceData, 
 		projectID = d.Get("module_id").(string)
 	}
 
-	if attachment, err := resourceContextAttachmentFetch(ctx, contextID, projectID, meta); err != nil {
+	attachment, err := resourceContextAttachmentFetch(ctx, contextID, projectID, meta)
+	if err != nil {
 		return diag.FromErr(err)
-	} else if attachment == nil {
-		return removeFromState(d, "context attachment")
-	} else {
-		d.Set("priority", attachment.Priority)
 	}
+
+	if attachment == nil {
+		return removeFromState(d, "context attachment")
+	}
+
+	return populateContextAttachment(d, attachment)
+}
+
+func populateContextAttachment(d *schema.ResourceData, attachment *childObject[structs.StackContextAttachment]) diag.Diagnostics {
+	d.SetId(path.Join(attachment.Object.ContextID, attachment.Object.ID))
+	attachment.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": attachment.Parent.ULID, "attachment_id": attachment.Object.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("context_id", attachment.Object.ContextID)
+	d.Set("priority", attachment.Object.Priority)
 
 	return nil
 }
@@ -156,23 +182,19 @@ func resourceContextAttachmentImport(ctx context.Context, d *schema.ResourceData
 		return nil, errors.New("attachment not found")
 	}
 
-	if attachment.IsModule {
-		d.Set("module_id", projectID)
-	} else {
-		d.Set("stack_id", projectID)
-	}
-
-	d.SetId(path.Join(contextID, attachment.ID))
+	attachment.setParentID(d)
+	d.SetId(path.Join(contextID, attachment.Object.ID))
 	d.Set("context_id", contextID)
 
 	return []*schema.ResourceData{d}, nil
 }
 
-func resourceContextAttachmentFetch(ctx context.Context, contextID, projectID string, meta any) (*structs.ContextAttachment, error) {
+func resourceContextAttachmentFetch(ctx context.Context, contextID, projectID string, meta any) (*childObject[structs.StackContextAttachment], error) {
 	var query struct {
 		Context *struct {
 			Attachment *structs.ContextAttachment `graphql:"attachedStack(id: $project)"`
 		} `graphql:"context(id: $context)"`
+		projectULID
 	}
 
 	variables := map[string]any{
@@ -184,9 +206,15 @@ func resourceContextAttachmentFetch(ctx context.Context, contextID, projectID st
 		return nil, errors.Wrap(err, "could not query for context attachment")
 	}
 
-	if query.Context == nil {
+	if query.Context == nil || query.Context.Attachment == nil {
 		return nil, nil
 	}
 
-	return query.Context.Attachment, nil
+	attachment := query.Context.Attachment
+
+	return &childObject[structs.StackContextAttachment]{
+		ParentType: projectType(attachment.IsModule),
+		Parent:     parentObject{ID: projectID, ULID: query.ulid()},
+		Object:     structs.StackContextAttachment{ID: attachment.ID, ContextID: contextID, Priority: attachment.Priority},
+	}, nil
 }
