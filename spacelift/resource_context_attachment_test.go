@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -41,8 +43,13 @@ func TestContextAttachmentResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config(1),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("context_id", Contains(randomID)),
 					AttributeNotPresent("module_id"),
@@ -55,6 +62,11 @@ func TestContextAttachmentResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("test-context-%s/test-stack-%s", randomID, randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config(2),
@@ -90,8 +102,13 @@ func TestContextAttachmentResource(t *testing.T) {
 					priority   = 1
 				}
 			`, randomID, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState("spacelift_context_attachment.test", tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState("spacelift_context_attachment.test", tfjsonpath.New("attachment_id")),
+				},
 				Check: Resource(
 					"spacelift_context_attachment.test",
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("module_id", Equals(fmt.Sprintf("terraform-default-test-module-%s", randomID))),
 					AttributeNotPresent("stack_id"),
@@ -102,6 +119,11 @@ func TestContextAttachmentResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     fmt.Sprintf("test-context-%s/terraform-default-test-module-%s", randomID, randomID),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			}})
 	})
 }

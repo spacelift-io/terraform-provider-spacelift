@@ -41,6 +41,15 @@ func listFilterAttributes(plural string) map[string]listschema.Attribute {
 	}
 }
 
+func childListFilterAttributes(children, parents string) map[string]listschema.Attribute {
+	attributes := listFilterAttributes(children + " of " + parents)
+	attributes["name"] = listschema.StringAttribute{
+		Description: fmt.Sprintf("Only list %s of %s whose name matches this pattern. The pattern applies to the name of the parent, not to the %s. `*` matches any characters, and case is ignored.", children, parents, children),
+		Optional:    true,
+	}
+	return attributes
+}
+
 // listFilter is a list resource's filter config, ready to use either as search
 // API predicates or to match objects in the provider.
 type listFilter struct {

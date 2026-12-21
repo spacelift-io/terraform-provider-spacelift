@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
 )
@@ -39,8 +41,13 @@ func TestEnvironmentVariableResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config(true, `"Bacon is tasty"`),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("name")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("checksum", Equals("4d5d01ea427b10dd483e8fce5b5149fb5a9814e9ee614176b756ca4a65c8f154")),
 					Attribute("context_id", Contains(randomID)),
@@ -56,6 +63,11 @@ func TestEnvironmentVariableResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config(false, "null"),
@@ -88,8 +100,13 @@ func TestEnvironmentVariableResource(t *testing.T) {
 					description = "Bacon is tasty"
 				}
 			`, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("name")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("module_id", Equals(fmt.Sprintf("terraform-default-test-module-%s", randomID))),
 					Attribute("value", Equals("4d5d01ea427b10dd483e8fce5b5149fb5a9814e9ee614176b756ca4a65c8f154")),
 					Attribute("write_only", Equals("true")),
@@ -102,6 +119,11 @@ func TestEnvironmentVariableResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})
@@ -125,8 +147,13 @@ func TestEnvironmentVariableResource(t *testing.T) {
 					description = "Bacon is tasty"
 				}
 			`, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("parent_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("name")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("parent_ulid", IsNotEmpty()),
 					Attribute("stack_id", StartsWith("test-stack-")),
 					Attribute("stack_id", Contains(randomID)),
 					Attribute("value", Equals("4d5d01ea427b10dd483e8fce5b5149fb5a9814e9ee614176b756ca4a65c8f154")),
@@ -139,6 +166,11 @@ func TestEnvironmentVariableResource(t *testing.T) {
 				ResourceName:      resourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})
@@ -187,6 +219,12 @@ func TestEnvironmentVariableResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"value", "value_wo_version"},
+			},
+			{
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateKind:    resource.ImportBlockWithResourceIdentity,
+				ExpectNonEmptyPlan: true,
 			},
 		})
 	})

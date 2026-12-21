@@ -19,7 +19,7 @@ import (
 )
 
 func resourceEnvironmentVariable() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_environment_variable` defines an environment variable on " +
 			"the context (`spacelift_context`), stack (`spacelift_stack`) or a " +
@@ -62,6 +62,11 @@ func resourceEnvironmentVariable() *schema.Resource {
 				Required:         true,
 				ForceNew:         true,
 				ValidateDiagFunc: validations.DisallowEmptyString,
+			},
+			"parent_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the context, stack or module the environment variable is defined on",
+				Computed:    true,
 			},
 			"stack_id": {
 				Type:        schema.TypeString,
@@ -110,7 +115,7 @@ func resourceEnvironmentVariable() *schema.Resource {
 				ForceNew:    true,
 			},
 		},
-	}
+	}, configElementImportID("name"), "parent_ulid", "name")
 }
 
 func resourceEnvironmentVariableCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -202,18 +207,18 @@ func resourceEnvironmentVariableRead(ctx context.Context, d *schema.ResourceData
 	}
 
 	client := meta.(*internal.Client)
-	var element *structs.ConfigElement
+	var variable *childObject[structs.ConfigElement]
 	var err error
 
 	resourceType, resourceID, variableName := idParts[0], idParts[1], idParts[2]
 
 	switch resourceType {
 	case "context":
-		element, err = resourceEnvironmentVariableReadContext(ctx, d, client, resourceID, variableName)
+		variable, err = resourceEnvironmentVariableReadContext(ctx, client, resourceID, variableName)
 	case "module":
-		element, err = resourceEnvironmentVariableReadModule(ctx, d, client, resourceID, variableName)
+		variable, err = resourceEnvironmentVariableReadModule(ctx, client, resourceID, variableName)
 	case "stack":
-		element, err = resourceEnvironmentVariableReadStack(ctx, d, client, resourceID, variableName)
+		variable, err = resourceEnvironmentVariableReadStack(ctx, client, resourceID, variableName)
 	default:
 		return diag.Errorf("unexpected resource type: %s", idParts[0])
 	}
@@ -222,12 +227,23 @@ func resourceEnvironmentVariableRead(ctx context.Context, d *schema.ResourceData
 		return diag.FromErr(err)
 	}
 
-	if element == nil {
+	if variable == nil {
 		return removeFromState(d, "environment variable")
 	}
 
+	return populateEnvironmentVariableResource(d, variable)
+}
+
+func populateEnvironmentVariableResource(d *schema.ResourceData, variable *childObject[structs.ConfigElement]) diag.Diagnostics {
+	element := variable.Object
+
+	d.SetId(fmt.Sprintf("%s/%s/%s", variable.ParentType, variable.Parent.ID, element.ID))
+	variable.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"parent_ulid": variable.Parent.ULID, "name": element.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set("checksum", element.Checksum)
-	d.Set("name", variableName)
 	d.Set("write_only", element.WriteOnly)
 
 	if _, hasValueWo := d.GetOk("value_wo_version"); !hasValueWo {
@@ -247,9 +263,10 @@ func resourceEnvironmentVariableRead(ctx context.Context, d *schema.ResourceData
 	return nil
 }
 
-func resourceEnvironmentVariableReadContext(ctx context.Context, d *schema.ResourceData, client *internal.Client, contextID, variableName string) (*structs.ConfigElement, error) {
+func resourceEnvironmentVariableReadContext(ctx context.Context, client *internal.Client, contextID, variableName string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Context *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"context(id: $context)"`
 	}
@@ -258,18 +275,21 @@ func resourceEnvironmentVariableReadContext(ctx context.Context, d *schema.Resou
 		return nil, errors.Wrap(err, "could not query for context environment variable")
 	}
 
-	if query.Context == nil {
+	if query.Context == nil || query.Context.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("context_id", contextID)
-
-	return query.Context.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "context",
+		Parent:     parentObject{ID: contextID, ULID: query.Context.ULID},
+		Object:     *query.Context.ConfigElement,
+	}, nil
 }
 
-func resourceEnvironmentVariableReadModule(ctx context.Context, d *schema.ResourceData, client *internal.Client, moduleID, variableName string) (*structs.ConfigElement, error) {
+func resourceEnvironmentVariableReadModule(ctx context.Context, client *internal.Client, moduleID, variableName string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Module *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"module(id: $module)"`
 	}
@@ -278,18 +298,21 @@ func resourceEnvironmentVariableReadModule(ctx context.Context, d *schema.Resour
 		return nil, errors.Wrap(err, "could not query for module environment variable")
 	}
 
-	if query.Module == nil {
+	if query.Module == nil || query.Module.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("module_id", moduleID)
-
-	return query.Module.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "module",
+		Parent:     parentObject{ID: moduleID, ULID: query.Module.ULID},
+		Object:     *query.Module.ConfigElement,
+	}, nil
 }
 
-func resourceEnvironmentVariableReadStack(ctx context.Context, d *schema.ResourceData, client *internal.Client, stackID, variableName string) (*structs.ConfigElement, error) {
+func resourceEnvironmentVariableReadStack(ctx context.Context, client *internal.Client, stackID, variableName string) (*childObject[structs.ConfigElement], error) {
 	var query struct {
 		Stack *struct {
+			ULID          string                 `graphql:"ulid"`
 			ConfigElement *structs.ConfigElement `graphql:"configElement(id: $id)"`
 		} `graphql:"stack(id: $stack)"`
 	}
@@ -298,13 +321,15 @@ func resourceEnvironmentVariableReadStack(ctx context.Context, d *schema.Resourc
 		return nil, errors.Wrap(err, "could not query for stack environment variable")
 	}
 
-	if query.Stack == nil {
+	if query.Stack == nil || query.Stack.ConfigElement == nil {
 		return nil, nil
 	}
 
-	d.Set("stack_id", stackID)
-
-	return query.Stack.ConfigElement, nil
+	return &childObject[structs.ConfigElement]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     *query.Stack.ConfigElement,
+	}, nil
 }
 
 func resourceEnvironmentVariableDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

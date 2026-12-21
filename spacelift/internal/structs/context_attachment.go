@@ -7,3 +7,12 @@ type ContextAttachment struct {
 	IsModule bool   `graphql:"isModule"`
 	Priority int    `graphql:"priority"`
 }
+
+// StackContextAttachment is the same attachment, embedded in its Stack or
+// Module.
+type StackContextAttachment struct {
+	ID             string `graphql:"id"`
+	ContextID      string `graphql:"contextId"`
+	Priority       int    `graphql:"priority"`
+	IsAutoattached bool   `graphql:"isAutoattached"`
+}

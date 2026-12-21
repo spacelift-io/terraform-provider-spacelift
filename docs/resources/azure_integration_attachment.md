@@ -49,6 +49,7 @@ resource "spacelift_azure_integration_attachment" "writeonly" {
 
 - `attachment_id` (String) Internal ID of the attachment entity
 - `id` (String) The ID of this resource.
+- `stack_ulid` (String) ULID of the stack or module the integration is attached to
 
 ## Import
 

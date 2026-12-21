@@ -5,6 +5,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/pkg/errors"
 	"github.com/shurcooL/graphql"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
@@ -13,7 +14,7 @@ import (
 )
 
 func resourceDriftDetection() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_drift_detection` represents a Drift Detection configuration " +
 			"for a Stack. It will trigger a proposed run on the given schedule, which you can " +
@@ -61,8 +62,22 @@ func resourceDriftDetection() *schema.Resource {
 				Optional:    true,
 				Default:     "UTC",
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack the drift detection belongs to",
+				Computed:    true,
+			},
 		},
+	}, driftDetectionImportID, "stack_ulid")
+}
+
+func driftDetectionImportID(ctx context.Context, identity map[string]string, meta any) (string, error) {
+	_, stack, err := projectByULID[parentObject](ctx, meta, identity["stack_ulid"])
+	if err != nil {
+		return "", err
 	}
+
+	return "stack/" + stack.ID, nil
 }
 
 func resourceDriftDetectionCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -136,9 +151,16 @@ func resourceDriftDetectionUpdate(ctx context.Context, d *schema.ResourceData, m
 }
 
 func resourceDriftDetectionRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	return resourceStackDriftDetectionReadWithHooks(ctx, d, meta, func(_ string) diag.Diagnostics {
+	driftDetection, _, err := stackDriftDetection(ctx, d.Id(), meta)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+
+	if driftDetection == nil {
 		return removeFromState(d, "drift detection")
-	})
+	}
+
+	return populateDriftDetection(d, driftDetection)
 }
 
 func resourceDriftDetectionDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -159,36 +181,51 @@ func resourceDriftDetectionDelete(ctx context.Context, d *schema.ResourceData, m
 	return nil
 }
 
-func resourceStackDriftDetectionReadWithHooks(ctx context.Context, d *schema.ResourceData, meta any, onNil func(message string) diag.Diagnostics) diag.Diagnostics {
+// stackDriftDetection returns the drift detection of a stack. When there is
+// none, it returns nil and what is missing.
+func stackDriftDetection(ctx context.Context, stackID string, meta any) (*childObject[structs.DriftDetectionIntegration], string, error) {
 	var query struct {
 		Stack *struct {
-			ID           string `graphql:"id"`
+			ULID         string `graphql:"ulid"`
 			Integrations *struct {
 				DriftDetection structs.DriftDetectionIntegration `graphql:"driftDetection"`
 			} `graphql:"integrations"`
 		} `graphql:"stack(id: $id)"`
 	}
 
-	variables := map[string]any{"id": toID(d.Id())}
+	variables := map[string]any{"id": toID(stackID)}
 
 	if err := meta.(*internal.Client).Query(ctx, "StackDriftDetectionRead", &query, variables); err != nil {
-		return diag.Errorf("could not query for stack: %v", err)
+		return nil, "", errors.Wrap(err, "could not query for stack")
 	}
 
 	if query.Stack == nil {
-		return onNil("stack not found")
+		return nil, "stack not found", nil
 	}
-	if query.Stack.Integrations == nil {
-		return onNil("drift detection integration not found")
-	}
-
-	integration := query.Stack.Integrations.DriftDetection
 
 	// Schedule(s) has/have to be set for the drift detection integration
-	if len(integration.Schedule) == 0 {
-		return onNil("drift detection integration not found")
+	if query.Stack.Integrations == nil || len(query.Stack.Integrations.DriftDetection.Schedule) == 0 {
+		return nil, "drift detection integration not found", nil
 	}
 
+	return &childObject[structs.DriftDetectionIntegration]{
+		ParentType: "stack",
+		Parent:     parentObject{ID: stackID, ULID: query.Stack.ULID},
+		Object:     query.Stack.Integrations.DriftDetection,
+	}, "", nil
+}
+
+func populateDriftDetection(d *schema.ResourceData, driftDetection *childObject[structs.DriftDetectionIntegration]) diag.Diagnostics {
+	d.SetId(driftDetection.Parent.ID)
+	driftDetection.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": driftDetection.Parent.ULID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	return populateDriftDetectionSettings(d, &driftDetection.Object)
+}
+
+func populateDriftDetectionSettings(d *schema.ResourceData, integration *structs.DriftDetectionIntegration) diag.Diagnostics {
 	d.Set("reconcile", integration.Reconcile)
 	d.Set("timezone", integration.Timezone)
 	d.Set("ignore_state", integration.IgnoreState)

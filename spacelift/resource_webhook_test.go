@@ -11,6 +11,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal"
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
@@ -121,8 +123,13 @@ func TestWebhookResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config("https://bacon.org"),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("endpoint", Equals("https://bacon.org")),
 					Attribute("secret", Equals("")),
@@ -133,6 +140,11 @@ func TestWebhookResource(t *testing.T) {
 				ImportState:         true,
 				ImportStateIdPrefix: fmt.Sprintf("stack/test-stack-%s/", randomID),
 				ImportStateVerify:   true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 			{
 				Config: config("https://cabbage.org"),
@@ -160,8 +172,13 @@ func TestWebhookResource(t *testing.T) {
 				retry_on_failure = false
 			}
 		`, randomID),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("stack_ulid")),
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("id")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("stack_ulid", IsNotEmpty()),
 					Attribute("id", IsNotEmpty()),
 					Attribute("endpoint", Equals("https://bacon.org")),
 					Attribute("secret", Equals("")),
@@ -172,6 +189,11 @@ func TestWebhookResource(t *testing.T) {
 				ImportState:         true,
 				ImportStateIdPrefix: fmt.Sprintf("module/terraform-default-test-module-%s/", randomID),
 				ImportStateVerify:   true,
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})
@@ -212,6 +234,12 @@ func TestWebhookResource(t *testing.T) {
 				ImportStateIdPrefix:     fmt.Sprintf("stack/test-stack-%s/", randomID),
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"secret", "secret_wo_version"},
+			},
+			{
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateKind:    resource.ImportBlockWithResourceIdentity,
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: config("https://cabbage.org"),

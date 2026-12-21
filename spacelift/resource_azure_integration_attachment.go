@@ -15,7 +15,7 @@ import (
 )
 
 func resourceAzureIntegrationAttachment() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_azure_integration_attachment` represents the attachment between " +
 			"a reusable Azure integration and a single stack or module.",
@@ -76,8 +76,15 @@ func resourceAzureIntegrationAttachment() *schema.Resource {
 				Description: "Internal ID of the attachment entity",
 				Computed:    true,
 			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack or module the integration is attached to",
+				Computed:    true,
+			},
 		},
-	}
+	}, attachmentImportID(azureIntegrationAttachments, func(attachment *structs.StackAzureIntegrationAttachment) (string, string) {
+		return attachment.ID, attachment.IntegrationID
+	}), "stack_ulid", "attachment_id")
 }
 
 func resourceAzureIntegrationAttachmentCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -111,8 +118,9 @@ func resourceAzureIntegrationAttachmentCreate(ctx context.Context, d *schema.Res
 func resourceAzureIntegrationAttachmentRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	var query struct {
 		AzureIntegration *struct {
-			Attachment *structs.AzureIntegrationAttachment `graphql:"attachedStack(id: $projectId)"`
+			Attachment *structs.AzureIntegrationAttachment `graphql:"attachedStack(id: $project)"`
 		} `graphql:"azureIntegration(id: $integrationId)"`
+		projectULID
 	}
 
 	idComponents := strings.SplitN(d.Id(), "/", 2)
@@ -123,7 +131,7 @@ func resourceAzureIntegrationAttachmentRead(ctx context.Context, d *schema.Resou
 
 	variables := map[string]any{
 		"integrationId": toID(integrationID),
-		"projectId":     toID(projectID),
+		"project":       toID(projectID),
 	}
 
 	if err := meta.(*internal.Client).Query(ctx, "AzureIntegrationAttachmentRead", &query, variables); err != nil {
@@ -134,10 +142,29 @@ func resourceAzureIntegrationAttachmentRead(ctx context.Context, d *schema.Resou
 		return removeFromState(d, "Azure integration attachment")
 	}
 
-	query.AzureIntegration.Attachment.PopulateResourceData(d)
+	attachment := query.AzureIntegration.Attachment
 
-	// This is to allow importing.
-	d.Set("integration_id", integrationID)
+	return populateAzureIntegrationAttachment(d, &childObject[structs.StackAzureIntegrationAttachment]{
+		ParentType: projectType(attachment.IsModule),
+		Parent:     parentObject{ID: projectID, ULID: query.ulid()},
+		Object:     structs.StackAzureIntegrationAttachment{ID: attachment.ID, IntegrationID: integrationID, Read: attachment.Read, Write: attachment.Write, SubscriptionID: attachment.SubscriptionID},
+	})
+}
+
+func populateAzureIntegrationAttachment(d *schema.ResourceData, attachment *childObject[structs.StackAzureIntegrationAttachment]) diag.Diagnostics {
+	d.SetId(fmt.Sprintf("%s/%s", attachment.Object.IntegrationID, attachment.Parent.ID))
+	attachment.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": attachment.Parent.ULID, "attachment_id": attachment.Object.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("integration_id", attachment.Object.IntegrationID)
+	d.Set("read", attachment.Object.Read)
+	d.Set("write", attachment.Object.Write)
+
+	if subscriptionID := attachment.Object.SubscriptionID; subscriptionID != nil {
+		d.Set("subscription_id", *subscriptionID)
+	}
 
 	return nil
 }

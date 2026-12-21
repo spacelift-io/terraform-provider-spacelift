@@ -16,7 +16,7 @@ import (
 )
 
 func resourcePolicyAttachment() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithIdentity(&schema.Resource{
 		Description: "" +
 			"`spacelift_policy_attachment` represents a relationship between a " +
 			"policy (`spacelift_policy`) and a stack (`spacelift_stack`) or " +
@@ -54,8 +54,20 @@ func resourcePolicyAttachment() *schema.Resource {
 				Optional:    true,
 				ForceNew:    true,
 			},
+			"attachment_id": {
+				Type:        schema.TypeString,
+				Description: "Internal ID of the attachment entity",
+				Computed:    true,
+			},
+			"stack_ulid": {
+				Type:        schema.TypeString,
+				Description: "ULID of the stack or module the policy is attached to",
+				Computed:    true,
+			},
 		},
-	}
+	}, attachmentImportID(policyAttachments, func(attachment *structs.StackPolicyAttachment) (string, string) {
+		return attachment.ID, attachment.PolicyID
+	}), "stack_ulid", "attachment_id")
 }
 
 func resourcePolicyAttachmentCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -88,7 +100,7 @@ func resourcePolicyAttachmentCreate(ctx context.Context, d *schema.ResourceData,
 
 	d.SetId(path.Join(policyID, mutation.AttachPolicy.ID))
 
-	return nil
+	return resourcePolicyAttachmentRead(ctx, d, meta)
 }
 
 func resourcePolicyAttachmentRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -102,11 +114,26 @@ func resourcePolicyAttachmentRead(ctx context.Context, d *schema.ResourceData, m
 		projectID = d.Get("module_id").(string)
 	}
 
-	if attachment, err := resourcePolicyAttachmentFetch(ctx, policyID, projectID, meta); err != nil {
+	attachment, err := resourcePolicyAttachmentFetch(ctx, policyID, projectID, meta)
+	if err != nil {
 		return diag.FromErr(err)
-	} else if attachment == nil {
+	}
+
+	if attachment == nil {
 		return removeFromState(d, "policy attachment")
 	}
+
+	return populatePolicyAttachment(d, attachment)
+}
+
+func populatePolicyAttachment(d *schema.ResourceData, attachment *childObject[structs.StackPolicyAttachment]) diag.Diagnostics {
+	d.SetId(path.Join(attachment.Object.PolicyID, attachment.Object.ID))
+	attachment.setParentID(d)
+	if err := internal.SetIdentityAttributes(d, map[string]string{"stack_ulid": attachment.Parent.ULID, "attachment_id": attachment.Object.ID}); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("policy_id", attachment.Object.PolicyID)
 
 	return nil
 }
@@ -147,13 +174,8 @@ func resourcePolicyAttachmentImport(ctx context.Context, d *schema.ResourceData,
 		return nil, errors.New("attachment not found")
 	}
 
-	if attachment.IsModule {
-		d.Set("module_id", projectID)
-	} else {
-		d.Set("stack_id", projectID)
-	}
-
-	d.SetId(path.Join(policyID, attachment.ID))
+	attachment.setParentID(d)
+	d.SetId(path.Join(policyID, attachment.Object.ID))
 	d.Set("policy_id", policyID)
 
 	return []*schema.ResourceData{d}, nil
@@ -168,25 +190,32 @@ func resourcePolicyAttachmentVariables(d *schema.ResourceData) (map[string]any, 
 	return map[string]any{"id": toID(idParts[1])}, nil
 }
 
-func resourcePolicyAttachmentFetch(ctx context.Context, policyID, projectID string, meta any) (*structs.PolicyAttachment, error) {
+func resourcePolicyAttachmentFetch(ctx context.Context, policyID, projectID string, meta any) (*childObject[structs.StackPolicyAttachment], error) {
 	var query struct {
 		Policy *struct {
-			Attachment *structs.PolicyAttachment `graphql:"attachedStack(id: $id)"`
+			Attachment *structs.PolicyAttachment `graphql:"attachedStack(id: $project)"`
 		} `graphql:"policy(id: $policy)"`
+		projectULID
 	}
 
 	variables := map[string]any{
-		"policy": policyID,
-		"id":     toID(projectID),
+		"policy":  policyID,
+		"project": toID(projectID),
 	}
 
 	if err := meta.(*internal.Client).Query(ctx, "PolicyAttachmentFetch", &query, variables); err != nil {
 		return nil, errors.Wrap(err, "could not query for policy attachment")
 	}
 
-	if query.Policy == nil {
+	if query.Policy == nil || query.Policy.Attachment == nil {
 		return nil, nil
 	}
 
-	return query.Policy.Attachment, nil
+	attachment := query.Policy.Attachment
+
+	return &childObject[structs.StackPolicyAttachment]{
+		ParentType: projectType(attachment.IsModule),
+		Parent:     parentObject{ID: projectID, ULID: query.ulid()},
+		Object:     structs.StackPolicyAttachment{ID: attachment.ID, PolicyID: policyID},
+	}, nil
 }
