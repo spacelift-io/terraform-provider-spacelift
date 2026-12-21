@@ -45,6 +45,7 @@ resource "spacelift_plugin" "opentofu_tracing" {
 ### Read-Only
 
 - `id` (String) Immutable ID of the plugin
+- `ulid` (String) Globally unique identifier (ULID) of the plugin
 
 ## Import
 

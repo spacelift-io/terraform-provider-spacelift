@@ -38,6 +38,7 @@ resource "spacelift_plugin_template" "example" {
 - `id` (String) Immutable ID of the plugin template
 - `is_global` (Boolean) Whether this is a global (Spacelift-provided) plugin template
 - `parameters` (List of Object) Parameters extracted from the manifest (see [below for nested schema](#nestedatt--parameters))
+- `ulid` (String) Globally unique identifier (ULID) of the plugin template
 - `updated_at` (Number) Timestamp when the plugin template was last updated
 
 <a id="nestedatt--parameters"></a>

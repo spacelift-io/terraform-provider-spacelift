@@ -15,7 +15,7 @@ import (
 )
 
 func resourceAzureDevopsIntegration() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("Azure DevOps integration", &schema.Resource{
 		Description:   "`spacelift_azure_devops_integration` represents an integration with an Azure DevOps organization",
 		CreateContext: resourceAzureDevopsIntegrationCreate,
 		ReadContext:   resourceAzureDevopsIntegrationRead,
@@ -146,7 +146,7 @@ func resourceAzureDevopsIntegration() *schema.Resource {
 				Optional: true,
 			},
 		},
-	}
+	})
 }
 
 func resourceAzureDevopsIntegrationCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -179,9 +179,7 @@ func resourceAzureDevopsIntegrationCreate(ctx context.Context, d *schema.Resourc
 		return diag.Errorf("could not create the Azure DevOps integration: %v", internal.FromSpaceliftError(err))
 	}
 
-	fillAzureDevopsIntegrationResults(d, &mutation.CreateAzureDevOpsRepoIntegration)
-
-	return nil
+	return populateAzureDevopsIntegration(d, &mutation.CreateAzureDevOpsRepoIntegration)
 }
 
 func resourceAzureDevopsIntegrationRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -196,11 +194,9 @@ func resourceAzureDevopsIntegrationRead(ctx context.Context, d *schema.ResourceD
 
 	if query.AzureDevOpsIntegration == nil {
 		return removeFromState(d, "Azure DevOps integration")
-	} else {
-		fillAzureDevopsIntegrationResults(d, query.AzureDevOpsIntegration)
 	}
 
-	return nil
+	return populateAzureDevopsIntegration(d, query.AzureDevOpsIntegration)
 }
 
 func resourceAzureDevopsIntegrationUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -247,6 +243,12 @@ func resourceAzureDevopsIntegrationDelete(ctx context.Context, d *schema.Resourc
 	d.SetId("")
 
 	return nil
+}
+
+func populateAzureDevopsIntegration(d *schema.ResourceData, integration *structs.AzureDevOpsRepoIntegration) diag.Diagnostics {
+	fillAzureDevopsIntegrationResults(d, integration)
+
+	return diag.FromErr(internal.SetULID(d, integration.ULID))
 }
 
 func fillAzureDevopsIntegrationResults(d *schema.ResourceData, integration *structs.AzureDevOpsRepoIntegration) {
@@ -296,7 +298,5 @@ func handleAzureDevopsIntegrationUpdateResult(d *schema.ResourceData, integratio
 		return diag.Errorf("could not update the Azure DevOps integration: %v", internal.FromSpaceliftError(err))
 	}
 
-	fillAzureDevopsIntegrationResults(d, integration)
-
-	return nil
+	return populateAzureDevopsIntegration(d, integration)
 }

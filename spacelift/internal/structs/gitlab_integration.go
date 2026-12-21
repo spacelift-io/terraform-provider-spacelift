@@ -4,6 +4,7 @@ package structs
 // integration.
 type GitLabIntegration struct {
 	ID    string `graphql:"id"`
+	ULID  string `graphql:"ulid"`
 	Name  string `graphql:"name"`
 	Space struct {
 		ID string `graphql:"id"`

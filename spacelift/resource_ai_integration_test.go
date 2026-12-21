@@ -13,6 +13,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 	"github.com/shurcooL/graphql"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs"
@@ -302,7 +304,7 @@ func TestAIIntegrationModelsStayOutOfStateWhenUnconfigurable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			d := schema.TestResourceDataRaw(t, resourceAIIntegration().Schema, map[string]any{})
+			d := resourceAIIntegration().TestResourceData()
 			testCase.integration.ID = "01ABC"
 
 			if err := setAIIntegrationState(d, testCase.integration); err != nil {
@@ -403,6 +405,9 @@ func TestAIIntegrationResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: config("initial description", onePinned, true),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("id")),
+				},
 				Check: Resource(
 					resourceName,
 					Attribute("id", IsNotEmpty()),
@@ -472,6 +477,11 @@ func TestAIIntegrationResource(t *testing.T) {
 				// The API never returns the key, so it cannot survive an import
 				// verification.
 				ImportStateVerifyIgnore: []string{"google.0.api_key"},
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
 			},
 		})
 	})

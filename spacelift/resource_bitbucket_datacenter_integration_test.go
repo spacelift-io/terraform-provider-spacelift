@@ -6,6 +6,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs/vcs"
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
@@ -80,8 +82,12 @@ func TestBitbucketDatacenterIntegrationResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: configBitbucket("username", host, token, descr, "null", "null", useGitCheckout),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("ulid", IsNotEmpty()),
 					Attribute("id", Equals(name)),
 					Attribute("api_host", Equals(host)),
 					Attribute("user_facing_host", Equals(host)),
@@ -101,6 +107,13 @@ func TestBitbucketDatacenterIntegrationResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"access_token"}, // specified only in the config
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				// access_token is never read back, so the import plans an update.
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: configBitbucket("newUserName", host, token, "new descr", `["new label1"]`, "null", !useGitCheckout),

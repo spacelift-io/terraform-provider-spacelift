@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,7 +22,6 @@ func TestListResources(t *testing.T) {
 	with := func(extra node, nodes ...node) []node {
 		for _, n := range nodes {
 			n["name"] = "Name " + n["id"].(string)
-			n["space"] = "root"
 			for k, v := range extra {
 				n[k] = v
 			}
@@ -32,10 +32,22 @@ func TestListResources(t *testing.T) {
 	ulids := func(extra node) []node {
 		return with(extra, node{"id": "old", "ulid": ""}, node{"id": "one", "ulid": "U1"}, node{"id": "two", "ulid": "U2"})
 	}
-	ids := func() []node { return with(nil, node{"id": "A"}, node{"id": "B"}) }
+	ids := func(extra node) []node { return with(extra, node{"id": "A"}, node{"id": "B"}) }
+	// The API returns a space as its ID on some types and as an object on others.
+	spaceID, space := node{"space": "root"}, node{"space": node{"id": "root"}}
 	// Populating a stack or module needs the objects the API always returns.
-	stack := node{"integrations": node{}, "vendorConfig": node{"__typename": "StackConfigVendorTerraform"}}
-	module := node{"integrations": node{}}
+	stack := node{"space": "root", "integrations": node{}, "vendorConfig": node{"__typename": "StackConfigVendorTerraform"}}
+	module := node{"space": "root", "integrations": node{}}
+	// Integrations provided by Spacelift, system roles and global plugin templates
+	// belong to no account and must be skipped.
+	aiIntegrations := append(
+		ids(node{"space": node{"id": "root"}, "provider": aiProviderAnthropic}),
+		node{"id": "provided", "name": "provided", "provider": aiProviderAnthropic, "isSpaceliftProvided": true, "space": nil},
+	)
+	roles := append(ids(nil), node{"id": "system", "name": "system", "isSystem": true})
+	pluginTemplates := append(ulids(nil), node{"id": "global", "name": "global", "ulid": "U3", "isGlobal": true})
+	// The search finds default integrations the session can't read.
+	vcsIntegrations := func() []node { return append(ulids(space), node{"id": "default", "unreadable": true}) }
 	// root and legacy must be skipped.
 	spaces := []node{
 		{"id": "root", "name": "root", "parentSpace": nil},
@@ -51,12 +63,24 @@ func TestListResources(t *testing.T) {
 	}{
 		{"spacelift_stack", "searchStacks", "ulid", ulids(stack), []string{"U1", "U2"}},
 		{"spacelift_module", "searchModules", "ulid", ulids(module), []string{"U1", "U2"}},
-		{"spacelift_context", "searchContexts", "ulid", ulids(nil), []string{"U1", "U2"}},
-		{"spacelift_policy", "searchPolicies", "ulid", ulids(nil), []string{"U1", "U2"}},
-		{"spacelift_worker_pool", "searchWorkerPools", "id", ids(), []string{"A", "B"}},
-		{"spacelift_aws_integration", "awsIntegrations", "id", ids(), []string{"A", "B"}},
-		{"spacelift_azure_integration", "azureIntegrations", "id", ids(), []string{"A", "B"}},
+		{"spacelift_context", "searchContexts", "ulid", ulids(spaceID), []string{"U1", "U2"}},
+		{"spacelift_policy", "searchPolicies", "ulid", ulids(spaceID), []string{"U1", "U2"}},
+		{"spacelift_worker_pool", "searchWorkerPools", "id", ids(spaceID), []string{"A", "B"}},
+		{"spacelift_aws_integration", "awsIntegrations", "id", ids(spaceID), []string{"A", "B"}},
+		{"spacelift_azure_integration", "azureIntegrations", "id", ids(spaceID), []string{"A", "B"}},
 		{"spacelift_space", "searchSpaces", "id", spaces, []string{"a", "b"}},
+		{"spacelift_ai_integration", "aiIntegrations", "id", aiIntegrations, []string{"A", "B"}},
+		{"spacelift_plugin", "plugins", "ulid", ulids(node{"spaceDetails": node{"id": "root"}}), []string{"U1", "U2"}},
+		{"spacelift_repo", "searchRepos", "ulid", ulids(space), []string{"U1", "U2"}},
+		{"spacelift_named_webhook", "searchNamedWebhooksIntegrations", "ulid", ulids(space), []string{"U1", "U2"}},
+		{"spacelift_template", "searchTemplates", "ulid", ulids(space), []string{"U1", "U2"}},
+		{"spacelift_blueprint", "searchBlueprints", "ulid", ulids(space), []string{"U1", "U2"}},
+		{"spacelift_azure_devops_integration", "searchVCSIntegrations", "ulid", vcsIntegrations(), []string{"U1", "U2"}},
+		{"spacelift_bitbucket_datacenter_integration", "searchVCSIntegrations", "ulid", vcsIntegrations(), []string{"U1", "U2"}},
+		{"spacelift_gitlab_integration", "searchVCSIntegrations", "ulid", vcsIntegrations(), []string{"U1", "U2"}},
+		{"spacelift_role", "roles", "id", roles, []string{"A", "B"}},
+		{"spacelift_saved_filter", "savedFilters", "id", ids(nil), []string{"A", "B"}},
+		{"spacelift_plugin_template", "pluginTemplates", "ulid", pluginTemplates, []string{"U1", "U2"}},
 	} {
 		t.Run(tc.typeName, func(t *testing.T) {
 			url, _ := fakeListAPI(t, tc.field, tc.nodes)
@@ -117,6 +141,10 @@ func TestListPredicates(t *testing.T) {
 		// Spaces always search the parent's whole subtree.
 		{"spacelift_space", "searchSpaces", config("parent_space_id", str("a")),
 			"[" + name + "," + space("root/a", true) + "," + labels + "]"},
+		{"spacelift_repo", "searchRepos", config("space_id", str("a")),
+			"[" + name + "," + space("root/a", false) + "," + strings.ReplaceAll(labels, `"label"`, `"labels"`) + "]"},
+		{"spacelift_gitlab_integration", "searchVCSIntegrations", config("space_id", str("a")),
+			"[" + name + "," + space("root/a", false) + "," + labels + `,{"field":"provider","constraint":{"booleanEquals":null,"enumEquals":["GITLAB"],"stringMatches":null}}]`},
 	} {
 		t.Run(tc.typeName, func(t *testing.T) {
 			url, predicates := fakeListAPI(t, tc.field, nil)
@@ -166,13 +194,18 @@ func TestListConfigErrors(t *testing.T) {
 }
 
 // fakeListAPI serves nodes as the output of the query field, and the space
-// tree root > a. It returns its URL and the predicates of each search request.
+// tree root > a. The VCS integration search returns only IDs, and each node is
+// read by ID with a query of its own. It returns its URL and the predicates of
+// each search request.
 func fakeListAPI(t *testing.T, field string, nodes []node) (string, *[]string) {
 	var predicates []string
+	readByID := regexp.MustCompile(`(\w+)\(id: \$id\)`)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Query     string `json:"query"`
 			Variables struct {
+				ID    string `json:"id"`
 				Input struct {
 					After      *string         `json:"after"`
 					Predicates json.RawMessage `json:"predicates"`
@@ -187,6 +220,14 @@ func fakeListAPI(t *testing.T, field string, nodes []node) (string, *[]string) {
 		switch {
 		case r.Header.Get("Spacelift-GraphQL-Query") == "ListSpaceTree":
 			output = node{"spaces": []node{{"id": "root", "parentSpace": nil}, {"id": "a", "parentSpace": "root"}}}
+		case body.Variables.ID != "":
+			var found node
+			for _, n := range nodes {
+				if n["id"] == body.Variables.ID && n["unreadable"] == nil {
+					found = n
+				}
+			}
+			output = node{readByID.FindStringSubmatch(body.Query)[1]: found}
 		case !strings.HasPrefix(field, "search"):
 			output = node{field: nodes}
 		default:
@@ -198,6 +239,9 @@ func fakeListAPI(t *testing.T, field string, nodes []node) (string, *[]string) {
 			}
 			edges := []node{}
 			for _, n := range page {
+				if field == "searchVCSIntegrations" {
+					n = node{"id": n["id"]}
+				}
 				edges = append(edges, node{"node": n})
 			}
 			output = node{field: node{"edges": edges, "pageInfo": node{"hasNextPage": hasNext, "endCursor": "c1"}}}

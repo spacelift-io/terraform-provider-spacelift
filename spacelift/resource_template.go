@@ -13,7 +13,7 @@ import (
 )
 
 func resourceTemplate() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("template", &schema.Resource{
 		Description: "`spacelift_template` represents a Spacelift template (versioned blueprint), " +
 			"which is a collection of blueprint versions that can be used to create stacks.",
 
@@ -53,11 +53,6 @@ func resourceTemplate() *schema.Resource {
 				},
 				Optional: true,
 			},
-			"ulid": {
-				Type:        schema.TypeString,
-				Description: "Unique ULID of the template",
-				Computed:    true,
-			},
 			"created_at": {
 				Type:        schema.TypeInt,
 				Description: "Unix timestamp when the template was created",
@@ -69,7 +64,7 @@ func resourceTemplate() *schema.Resource {
 				Computed:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourceTemplateCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -107,20 +102,28 @@ func resourceTemplateRead(ctx context.Context, d *schema.ResourceData, meta any)
 		return removeFromState(d, "template")
 	}
 
-	d.Set("name", query.Template.Name)
-	d.Set("space", query.Template.Space.ID)
-	d.Set("ulid", query.Template.ULID)
-	d.Set("created_at", query.Template.CreatedAt)
-	d.Set("updated_at", query.Template.UpdatedAt)
+	return populateTemplate(d, query.Template)
+}
 
-	if query.Template.Description == nil {
+func populateTemplate(d *schema.ResourceData, template *structs.Template) diag.Diagnostics {
+	d.SetId(template.ID)
+	if err := internal.SetULID(d, template.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
+	d.Set("name", template.Name)
+	d.Set("space", template.Space.ID)
+	d.Set("created_at", template.CreatedAt)
+	d.Set("updated_at", template.UpdatedAt)
+
+	if template.Description == nil {
 		d.Set("description", "")
 	} else {
-		d.Set("description", *query.Template.Description)
+		d.Set("description", *template.Description)
 	}
 
 	labels := schema.NewSet(schema.HashString, []any{})
-	for _, label := range query.Template.Labels {
+	for _, label := range template.Labels {
 		labels.Add(label)
 	}
 	d.Set("labels", labels)

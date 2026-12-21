@@ -7,6 +7,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/structs/vcs"
 	. "github.com/spacelift-io/terraform-provider-spacelift/spacelift/internal/testhelpers"
@@ -80,8 +82,12 @@ func TestGitLabIntegrationResource(t *testing.T) {
 		testSteps(t, []resource.TestStep{
 			{
 				Config: configGitLab(host, token, descr, "null", "null", !useGitCheckout),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentityValueMatchesState(resourceName, tfjsonpath.New("ulid")),
+				},
 				Check: Resource(
 					resourceName,
+					Attribute("ulid", IsNotEmpty()),
 					Attribute(gitLabName, Equals(name)),
 					Attribute(gitLabAPIHost, Equals(host)),
 					Attribute(gitLabUserFacingHost, Equals(host)),
@@ -100,6 +106,13 @@ func TestGitLabIntegrationResource(t *testing.T) {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{gitLabToken}, // specified only in the config
+			},
+			{
+				ResourceName:    resourceName,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				// private_token is never read back, so the import plans an update.
+				ExpectNonEmptyPlan: true,
 			},
 			{
 				Config: configGitLab(host, token, "new descr", `["new label1"]`, "null", !useGitCheckout),

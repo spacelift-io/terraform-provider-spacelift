@@ -13,7 +13,7 @@ import (
 )
 
 func resourceNamedWebhook() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("named webhook", &schema.Resource{
 		Description: "" +
 			"`spacelift_named_webhook` represents a named webhook endpoint used for creating webhooks" +
 			"which are referred to in Notification policies to route messages.",
@@ -92,7 +92,7 @@ func resourceNamedWebhook() *schema.Resource {
 				Default:     false,
 			},
 		},
-	}
+	})
 }
 
 func resourceNamedWebhookCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -150,8 +150,15 @@ func resourceNamedWebhookRead(ctx context.Context, d *schema.ResourceData, meta 
 		return removeFromState(d, "named webhook")
 	}
 
-	wh := query.Webhook
+	return populateNamedWebhook(d, query.Webhook)
+}
+
+func populateNamedWebhook(d *schema.ResourceData, wh *structs.NamedWebhooksIntegration) diag.Diagnostics {
 	d.SetId(wh.ID)
+	if err := internal.SetULID(d, wh.ULID); err != nil {
+		return diag.FromErr(err)
+	}
+
 	d.Set("name", wh.Name)
 	d.Set("endpoint", wh.Endpoint)
 	d.Set("enabled", wh.Enabled)

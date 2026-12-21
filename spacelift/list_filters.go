@@ -57,13 +57,20 @@ type listFilter struct {
 func newListFilter(ctx context.Context, client *internal.Client, config tfsdk.Config, spaceAttribute string) (*listFilter, fwdiag.Diagnostics) {
 	var name, spaceID types.String
 	var includeChildSpaces types.Bool
-	var labels types.List
+	labels := types.ListNull(types.StringType)
 
+	// Account-level types have no space, and some no labels, to filter by.
 	var diags fwdiag.Diagnostics
-	diags.Append(config.GetAttribute(ctx, fwpath.Root("name"), &name)...)
-	diags.Append(config.GetAttribute(ctx, fwpath.Root(spaceAttribute), &spaceID)...)
-	diags.Append(config.GetAttribute(ctx, fwpath.Root("include_child_spaces"), &includeChildSpaces)...)
-	diags.Append(config.GetAttribute(ctx, fwpath.Root("labels"), &labels)...)
+	attributes := config.Schema.GetAttributes()
+	get := func(attribute string, target any) {
+		if _, ok := attributes[attribute]; ok {
+			diags.Append(config.GetAttribute(ctx, fwpath.Root(attribute), target)...)
+		}
+	}
+	get("name", &name)
+	get(spaceAttribute, &spaceID)
+	get("include_child_spaces", &includeChildSpaces)
+	get("labels", &labels)
 	if diags.HasError() {
 		return nil, diags
 	}

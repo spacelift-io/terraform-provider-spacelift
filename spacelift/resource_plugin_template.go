@@ -13,7 +13,7 @@ import (
 )
 
 func resourcePluginTemplate() *schema.Resource {
-	return &schema.Resource{
+	return internal.WithULID("plugin template", &schema.Resource{
 		Description: "" +
 			"`spacelift_plugin_template` represents a Spacelift **plugin template** - " +
 			"a reusable template that defines a plugin's behavior and can be instantiated " +
@@ -123,7 +123,7 @@ func resourcePluginTemplate() *schema.Resource {
 				Computed:    true,
 			},
 		},
-	}
+	})
 }
 
 func resourcePluginTemplateCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -174,7 +174,15 @@ func resourcePluginTemplateRead(ctx context.Context, d *schema.ResourceData, met
 	if template == nil {
 		return removeFromState(d, "plugin template")
 	}
+
+	return populatePluginTemplate(d, template)
+}
+
+func populatePluginTemplate(d *schema.ResourceData, template *structs.PluginTemplate) diag.Diagnostics {
 	d.SetId(template.ID)
+	if err := internal.SetULID(d, template.ULID); err != nil {
+		return diag.FromErr(err)
+	}
 
 	d.Set("name", template.Name)
 	d.Set("manifest", template.Manifest)
