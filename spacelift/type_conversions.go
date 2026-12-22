@@ -68,9 +68,19 @@ func listToStringList(input any) []graphql.String {
 }
 
 func listToOptionalStringList(input any) *[]graphql.String {
+	if input == nil {
+		return nil
+	}
+
 	l := listToStringList(input)
 	if l == nil {
-		return nil
+		// An explicitly empty list: return a pointer to an empty slice so
+		// the field is sent as [] instead of being omitted from the GraphQL
+		// input (omitempty only omits a nil pointer). Callers that must
+		// distinguish an omitted list from an explicitly empty one (the
+		// runtime_config hooks) make that distinction before calling this.
+		empty := []graphql.String{}
+		return &empty
 	}
 	return &l
 }
