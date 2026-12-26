@@ -99,6 +99,8 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
+# API, FLOWS, IDP, STACK, and USER are literal type prefixes (not placeholders).
+# Replace only $ROLE_ATTACHMENT_ID with the role attachment ID (ULID).
 terraform import spacelift_role_attachment.api_key_attachment API/$ROLE_ATTACHMENT_ID
 
 terraform import spacelift_role_attachment.flows_project_attachment FLOWS/$ROLE_ATTACHMENT_ID
