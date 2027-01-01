@@ -37,7 +37,7 @@ func resourceRoleAttachment() *schema.Resource {
 		DeleteContext: resourceRoleAttachmentDelete,
 
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: resourceRoleAttachmentImport,
 		},
 
 		Schema: map[string]*schema.Schema{
@@ -91,6 +91,42 @@ func resourceRoleAttachment() *schema.Resource {
 				ValidateDiagFunc: validations.DisallowEmptyString,
 			},
 		},
+	}
+}
+
+func resourceRoleAttachmentImport(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
+	id := d.Id()
+	parts := strings.Split(id, "/")
+	if len(parts) != 2 || parts[1] == "" {
+		return nil, fmt.Errorf(
+			"invalid import ID %q: expected <PREFIX>/<ROLE_ATTACHMENT_ID> where <PREFIX> is one of the literal prefixes %s, %s, %s, %s, or %s",
+			id,
+			apiKeyRoleAttachmentPrefix,
+			flowsProjectRoleAttachmentPrefix,
+			idpGroupMappingRoleAttachmentPrefix,
+			stackRoleAttachmentPrefix,
+			userRoleAttachmentPrefix,
+		)
+	}
+
+	switch prefix := parts[0]; prefix {
+	case apiKeyRoleAttachmentPrefix,
+		flowsProjectRoleAttachmentPrefix,
+		idpGroupMappingRoleAttachmentPrefix,
+		stackRoleAttachmentPrefix,
+		userRoleAttachmentPrefix:
+		return []*schema.ResourceData{d}, nil
+	default:
+		return nil, fmt.Errorf(
+			"invalid import ID prefix %q in %q: prefix must be one of the literal values %s, %s, %s, %s, or %s",
+			prefix,
+			id,
+			apiKeyRoleAttachmentPrefix,
+			flowsProjectRoleAttachmentPrefix,
+			idpGroupMappingRoleAttachmentPrefix,
+			stackRoleAttachmentPrefix,
+			userRoleAttachmentPrefix,
+		)
 	}
 }
 

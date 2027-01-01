@@ -1,9 +1,11 @@
 package spacelift
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
@@ -526,8 +528,66 @@ func TestRoleAttachmentResource(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     "INVALID/some-id", // Should be STACK/some-id
 				ImportStateVerify: false,
-				ExpectError:       regexp.MustCompile("Cannot import non-existent remote object|not found"),
+				ExpectError:       regexp.MustCompile("invalid import ID prefix"),
 			},
 		})
 	})
+}
+
+func TestRoleAttachmentImport(t *testing.T) {
+	t.Parallel()
+
+	res := resourceRoleAttachment()
+
+	validIDs := []string{
+		"API/01F8Z5K4Y3D1G2H3J4K5L6M7N8",
+		"FLOWS/01F8Z5K4Y3D1G2H3J4K5L6M7N8",
+		"IDP/01F8Z5K4Y3D1G2H3J4K5L6M7N8",
+		"STACK/01F8Z5K4Y3D1G2H3J4K5L6M7N8",
+		"USER/01F8Z5K4Y3D1G2H3J4K5L6M7N8",
+	}
+
+	for _, id := range validIDs {
+		t.Run("valid_"+id, func(t *testing.T) {
+			d := res.TestResourceData()
+			d.SetId(id)
+
+			got, err := res.Importer.StateContext(context.Background(), d, nil)
+			if err != nil {
+				t.Fatalf("unexpected error for valid import ID %q: %v", id, err)
+			}
+			if len(got) != 1 || got[0].Id() != id {
+				t.Fatalf("expected [%q], got %v", id, got)
+			}
+		})
+	}
+
+	invalidCases := []struct {
+		name string
+		id   string
+	}{
+		{name: "stack_slug_as_prefix", id: "my-stack-slug/01F8Z5K4Y3D1G2H3J4K5L6M7N8"},
+		{name: "lowercase_prefix", id: "stack/01F8Z5K4Y3D1G2H3J4K5L6M7N8"},
+		{name: "missing_prefix", id: "01F8Z5K4Y3D1G2H3J4K5L6M7N8"},
+		{name: "empty_attachment_id", id: "STACK/"},
+		{name: "extra_slash", id: "STACK/my-stack-slug/01F8Z5K4Y3D1G2H3J4K5L6M7N8"},
+		{name: "empty_id", id: ""},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run("invalid_"+tc.name, func(t *testing.T) {
+			d := res.TestResourceData()
+			d.SetId(tc.id)
+
+			_, err := res.Importer.StateContext(context.Background(), d, nil)
+			if err == nil {
+				t.Fatalf("expected error for invalid import ID %q, got nil", tc.id)
+			}
+			for _, prefix := range []string{"API", "FLOWS", "IDP", "STACK", "USER"} {
+				if !strings.Contains(err.Error(), prefix) {
+					t.Errorf("expected error %q to mention literal prefix %q", err.Error(), prefix)
+				}
+			}
+		})
+	}
 }
